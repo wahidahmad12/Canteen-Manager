@@ -8,9 +8,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Checkbox } from "@/components/ui/checkbox";
 import { format, parse } from "date-fns";
-import { FileText, Plus, Trash2, Save, Loader2, ArrowLeft, Receipt, Store, ChevronDown, ChevronUp, IndianRupee, CalendarCheck, CheckCircle2, Clock, ListChecks, X, Pencil, Printer, Calculator, RefreshCw, Copy } from "lucide-react";
+import { FileText, Plus, Trash2, Save, Loader2, ArrowLeft, Receipt, Store, ChevronDown, ChevronUp, IndianRupee, CalendarCheck, CheckCircle2, Clock, ListChecks, X, Pencil, Printer, Calculator, RefreshCw, Copy, Search } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { useCreatePurchaseInvoice, useClientNames, useVendors, useCreateVendor, usePurchaseRequests, usePurchaseInvoice, useUpdatePurchaseInvoice, useLastPurchasePrices, useItemMaster, useNextDjInvoiceNo, useAddPurchaseInvoicePayment, useUpdatePurchaseInvoicePayment, useDeletePurchaseInvoicePayment, useApplyVendorAdvance } from "@/hooks/use-reports";
+import { useCreatePurchaseInvoice, useClientNames, useVendors, useCreateVendor, usePurchaseRequests, usePurchaseInvoice, usePurchaseInvoices, useUpdatePurchaseInvoice, useLastPurchasePrices, useItemMaster, useNextDjInvoiceNo, useAddPurchaseInvoicePayment, useUpdatePurchaseInvoicePayment, useDeletePurchaseInvoicePayment, useApplyVendorAdvance } from "@/hooks/use-reports";
 import { useLocation, useRoute, Link } from "wouter";
 import { Label } from "@/components/ui/label";
 import {
@@ -21,6 +21,7 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import PaymentOutTab from "@/components/payment-out-tab";
 import { copyPurchaseInvoiceItems } from "@/lib/purchase-invoice-copy";
+import { lastPurchaseInvoiceId, searchPurchaseInvoices, type PurchaseInvoiceSummary } from "@/lib/purchase-invoice-search";
 
 // ── Qty Calculator ─────────────────────────────────────────────────────────────
 function QtyCalculator({ itemName, uom, current, onConfirm, onClose }: {
@@ -195,6 +196,12 @@ export default function PurchaseInvoice() {
   };
   const createMutation = useCreatePurchaseInvoice();
   const updateMutation = useUpdatePurchaseInvoice();
+  const { data: invoices, isLoading: invoicesLoading, isError: invoicesError, refetch: refetchInvoices } = usePurchaseInvoices();
+  const [invoiceSearch, setInvoiceSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const invoiceSummaries: PurchaseInvoiceSummary[] = invoices || [];
+  const lastInvoiceId = invoices ? lastPurchaseInvoiceId(invoiceSummaries, lastSavedId) : lastSavedId;
+  const matchingInvoices = searchPurchaseInvoices(invoiceSummaries, invoiceSearch);
   const { data: clients } = useClientNames();
   const { data: vendorsList } = useVendors();
   const createVendorMutation = useCreateVendor();
@@ -541,12 +548,46 @@ export default function PurchaseInvoice() {
       <div className="max-w-5xl mx-auto space-y-4">
         {/* Header */}
         <div className="flex items-center gap-3">
-          <Link href={lastSavedId ? `/purchase-invoice/${lastSavedId}/pdf` : "/"}>
+          <Link href={lastInvoiceId ? `/purchase-invoice/${lastInvoiceId}/pdf` : "/"}>
             <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground hover:text-foreground" data-testid="button-back">
-              <ArrowLeft className="w-4 h-4" /> Back{lastSavedId ? " (Last Invoice)" : ""}
+              <ArrowLeft className="w-4 h-4" /> Back{lastInvoiceId ? " (Last Invoice)" : ""}
             </Button>
           </Link>
+          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setSearchOpen(true)} data-testid="button-search-purchase-invoice">
+            <Search className="w-4 h-4" /> Search Invoices
+          </Button>
         </div>
+
+        <Dialog open={searchOpen} onOpenChange={setSearchOpen}>
+          <DialogContent className="sm:max-w-xl">
+            <DialogHeader><DialogTitle>Search Purchase Invoices</DialogTitle></DialogHeader>
+            <Input
+              aria-label="Search purchase invoices"
+              placeholder="Invoice number, vendor, client or date"
+              value={invoiceSearch}
+              onChange={event => setInvoiceSearch(event.target.value)}
+              data-testid="input-search-purchase-invoice"
+            />
+            <div className="max-h-80 overflow-y-auto divide-y">
+              {invoicesLoading ? <p className="py-4 text-sm text-muted-foreground">Loading invoices...</p> :
+                invoicesError ? <div className="py-4 space-y-2"><p className="text-sm text-destructive">Could not load invoices.</p><Button variant="outline" size="sm" onClick={() => refetchInvoices()}>Retry</Button></div> :
+                matchingInvoices.length === 0 ? <p className="py-4 text-sm text-muted-foreground">No invoices found.</p> :
+                matchingInvoices.map(invoice => (
+                  <div key={invoice.id} className="flex flex-wrap items-center justify-between gap-2 py-2" data-testid={`search-invoice-${invoice.id}`}>
+                    <div className="min-w-0 text-sm">
+                      <p className="font-semibold">{invoice.djInvoiceNo || `#${invoice.serialNumber ?? invoice.id}`}</p>
+                      <p className="text-xs text-muted-foreground">{invoice.clientName} · {invoice.vendorName} · {String(invoice.date).slice(0, 10)}</p>
+                      {invoice.vendorInvoiceNo && <p className="text-xs text-muted-foreground">Vendor invoice: {invoice.vendorInvoiceNo}</p>}
+                    </div>
+                    <div className="flex gap-1">
+                      <Link href={`/purchase-invoice/${invoice.id}/pdf`}><Button variant="outline" size="sm" onClick={() => setSearchOpen(false)} data-testid={`button-view-search-invoice-${invoice.id}`}>View</Button></Link>
+                      <Link href={`/purchase-invoice/${invoice.id}/duplicate`}><Button variant="outline" size="sm" onClick={() => setSearchOpen(false)} data-testid={`button-duplicate-search-invoice-${invoice.id}`}><Copy className="w-4 h-4 mr-1" /> Duplicate</Button></Link>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </DialogContent>
+        </Dialog>
 
         {/* Tab switcher: Invoice / Payment Out */}
         {!editId && (

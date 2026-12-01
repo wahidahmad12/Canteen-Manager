@@ -3,7 +3,7 @@ import { usePurchaseInvoice, useCurrentUser } from "@/hooks/use-reports";
 import { format } from "date-fns";
 import { Layout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
-import { Loader2, ArrowLeft, FileDown } from "lucide-react";
+import { Loader2, ArrowLeft, FileDown, Copy } from "lucide-react";
 import { useLocation } from "wouter";
 
 export default function PurchaseInvoicePDF() {
@@ -64,13 +64,18 @@ export default function PurchaseInvoicePDF() {
   return (
     <Layout>
       <div className="max-w-4xl mx-auto px-1 sm:px-0">
-        <div className="flex items-center justify-between mb-4 sm:mb-6 print:hidden">
+        <div className="flex flex-wrap gap-2 items-center justify-between mb-4 sm:mb-6 print:hidden">
           <Button variant="ghost" size="sm" onClick={() => navigate("/")} data-testid="button-back-dashboard">
             <ArrowLeft className="w-4 h-4 mr-1" /> Back
           </Button>
-          <Button size="sm" onClick={handlePrint} className="bg-gradient-to-r from-blue-500 to-indigo-600 border-0 text-white shadow-md" data-testid="button-convert-pdf">
-            <FileDown className="w-4 h-4 mr-1" /> Convert to PDF
-          </Button>
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={() => navigate(`/purchase-invoice/${id}/duplicate`)} data-testid="button-duplicate-invoice-pdf">
+              <Copy className="w-4 h-4 mr-1" /> Duplicate
+            </Button>
+            <Button size="sm" onClick={handlePrint} className="bg-gradient-to-r from-blue-500 to-indigo-600 border-0 text-white shadow-md" data-testid="button-convert-pdf">
+              <FileDown className="w-4 h-4 mr-1" /> Convert to PDF
+            </Button>
+          </div>
         </div>
 
         <div className="bg-white dark:bg-card border rounded-xl p-4 sm:p-8 print:border-0 print:shadow-none print:p-0" id="pdf-content">
