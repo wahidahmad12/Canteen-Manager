@@ -1,4 +1,4 @@
-import { useState, useEffect, Fragment } from "react";
+import { useState, useEffect, useRef, Fragment } from "react";
 import { Layout } from "@/components/layout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Checkbox } from "@/components/ui/checkbox";
 import { format, parse } from "date-fns";
-import { FileText, Plus, Trash2, Save, Loader2, ArrowLeft, Receipt, Store, ChevronDown, ChevronUp, IndianRupee, CalendarCheck, CheckCircle2, Clock, ListChecks, X, Pencil, Printer, Calculator, RefreshCw } from "lucide-react";
+import { FileText, Plus, Trash2, Save, Loader2, ArrowLeft, Receipt, Store, ChevronDown, ChevronUp, IndianRupee, CalendarCheck, CheckCircle2, Clock, ListChecks, X, Pencil, Printer, Calculator, RefreshCw, Copy } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useCreatePurchaseInvoice, useClientNames, useVendors, useCreateVendor, usePurchaseRequests, usePurchaseInvoice, useUpdatePurchaseInvoice, useLastPurchasePrices, useItemMaster, useNextDjInvoiceNo, useAddPurchaseInvoicePayment, useUpdatePurchaseInvoicePayment, useDeletePurchaseInvoicePayment, useApplyVendorAdvance } from "@/hooks/use-reports";
 import { useLocation, useRoute, Link } from "wouter";
@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import PaymentOutTab from "@/components/payment-out-tab";
+import { copyPurchaseInvoiceItems } from "@/lib/purchase-invoice-copy";
 
 // ── Qty Calculator ─────────────────────────────────────────────────────────────
 function QtyCalculator({ itemName, uom, current, onConfirm, onClose }: {
@@ -157,7 +158,10 @@ function parseLinkedClients(raw: string | null | undefined): string[] {
 export default function PurchaseInvoice() {
   const [, editParams] = useRoute("/purchase-invoice/:id/edit");
   const editId = editParams?.id ? Number(editParams.id) : null;
-  const { data: existingInvoice } = usePurchaseInvoice(editId);
+  const [, duplicateParams] = useRoute("/purchase-invoice/:id/duplicate");
+  const duplicateId = duplicateParams?.id ? Number(duplicateParams.id) : null;
+  const { data: existingInvoice, isLoading: sourceLoading, isError: sourceError, refetch: refetchSource } = usePurchaseInvoice(editId || duplicateId);
+  const copiedInvoiceId = useRef<number | null>(null);
 
   const [, prParams] = useRoute("/purchase-invoice/from/:prId");
   const fromPrId = prParams?.prId ? Number(prParams.prId) : null;
@@ -255,10 +259,10 @@ export default function PurchaseInvoice() {
 
   // Clear vendor if it's not valid for the newly selected client
   useEffect(() => {
-    if (!vendorName) return;
+    if (!vendorName || !vendorsList) return;
     const isStillValid = filteredVendors.some((v: any) => v.name === vendorName);
     if (!isStillValid) setVendorName("");
-  }, [clientName]);
+  }, [clientName, vendorsList]);
 
   // Auto-fill DJ Invoice No for new invoices
   useEffect(() => {
@@ -276,21 +280,18 @@ export default function PurchaseInvoice() {
       setDjInvoiceNo(existingInvoice.djInvoiceNo || "");
       setPurchaseRequestId(existingInvoice.purchaseRequestId || null);
       if (existingInvoice.items?.length > 0) {
-        setItems(existingInvoice.items.map((item: any) => ({
-          itemName: item.itemName,
-          uom: item.uom,
-          qty: Number(item.qty),
-          unitPrice: Number(item.unitPrice),
-          totalPrice: Number(item.totalPrice),
-          gstRate: Number(item.gstRate),
-          gstAmount: Number(item.gstAmount),
-          netAmount: Number(item.netAmount),
-          mfgDate: item.mfgDate || "",
-          expiryDate: item.expiryDate || "",
-        })));
+        setItems(copyPurchaseInvoiceItems(existingInvoice.items));
       }
     }
   }, [existingInvoice, editId]);
+
+  useEffect(() => {
+    if (!duplicateId || !existingInvoice || copiedInvoiceId.current === duplicateId) return;
+    copiedInvoiceId.current = duplicateId;
+    setClientName(existingInvoice.clientName);
+    setVendorName(existingInvoice.vendorName);
+    if (existingInvoice.items?.length > 0) setItems(copyPurchaseInvoiceItems(existingInvoice.items));
+  }, [duplicateId, existingInvoice]);
 
   useEffect(() => {
     if (fromPrId && purchaseRequests) {
@@ -467,6 +468,7 @@ export default function PurchaseInvoice() {
           setVendorInvoiceNo("");
           setPurchaseRequestId(null);
           setSelectedPrIds([]);
+          if (duplicateId) navigate("/purchase-invoice");
           try {
             const res = await fetch("/api/purchase-invoices/next-dj-no", { credentials: "include" });
             if (res.ok) {
@@ -507,12 +509,26 @@ export default function PurchaseInvoice() {
     netAmount: acc.netAmount + item.netAmount,
   }), { qty: 0, totalPrice: 0, gstAmount: 0, netAmount: 0 });
 
-  const payments = (existingInvoice as any)?.payments || [];
+  const payments = editId ? (existingInvoice as any)?.payments || [] : [];
   const totalPaid = payments.reduce((sum: number, p: any) => sum + Number(p.amount), 0);
   const balance = totals.netAmount - totalPaid;
   const isPaid = balance <= 0 && totals.netAmount > 0;
 
   const isPending = createMutation.isPending || updateMutation.isPending;
+
+  if (duplicateId && (sourceLoading || sourceError || !existingInvoice)) {
+    return (
+      <Layout>
+        <div className="flex flex-col items-center gap-3 py-12">
+          {sourceLoading ? <Loader2 className="w-8 h-8 animate-spin" /> : <>
+            <p>Could not load the invoice to duplicate.</p>
+            <Button onClick={() => refetchSource()}>Retry</Button>
+            <Link href="/"><Button variant="outline">Back to Dashboard</Button></Link>
+          </>}
+        </div>
+      </Layout>
+    );
+  }
 
   return (
     <Layout>
@@ -568,13 +584,20 @@ export default function PurchaseInvoice() {
                 </div>
                 <div>
                   <h1 className="text-lg font-bold flex items-center gap-2">
-                    {editId ? "Edit Purchase Invoice" : "New Purchase Invoice"}
+                    {editId ? "Edit Purchase Invoice" : duplicateId ? "Duplicate Purchase Invoice" : "New Purchase Invoice"}
                     {djInvoiceNo && <span className="bg-white/20 text-white text-sm px-2.5 py-0.5 rounded-full font-mono">{djInvoiceNo}</span>}
                   </h1>
-                  <p className="text-rose-100 text-xs">{editId ? "Update invoice details and manage payments" : "Create a direct purchase invoice"}</p>
+                  <p className="text-rose-100 text-xs">{editId ? "Update invoice details and manage payments" : duplicateId ? "Review the copied items and enter a new vendor invoice number before saving." : "Create a direct purchase invoice"}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
+                {editId && (
+                  <Link href={`/purchase-invoice/${editId}/duplicate`}>
+                    <Button variant="ghost" className="bg-white/10 hover:bg-white/20 text-white border-0 gap-1.5" data-testid="button-duplicate-invoice">
+                      <Copy className="w-4 h-4" /> Duplicate
+                    </Button>
+                  </Link>
+                )}
                 {editId && (
                   <Link href={`/purchase-invoice/${editId}/pdf`}>
                     <Button variant="ghost" className="bg-white/10 hover:bg-white/20 text-white border-0 gap-1.5" data-testid="button-print-invoice">
