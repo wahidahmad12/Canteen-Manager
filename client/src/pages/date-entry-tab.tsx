@@ -2150,6 +2150,8 @@ function UnichemMealSubTab({ month, year, location, mealType, loadKey = 0, plate
         if (!r.entryDate) return;
         r.entryDate = normDate(r.entryDate);
         if (!r.weekDay) r.weekDay = getWeekDay(r.entryDate);
+        r.total = r.actual;
+        r.billQty = Math.max(r.orderQty, r.actual);
         imported.push(r as LunchRow);
       });
       const mismatch = imported.filter(r => r.entryDate < mStart || r.entryDate > mEnd);

@@ -390,6 +390,12 @@ export interface IStorage {
   upsertWeeklyMenuRate(clientName: string, ingredientName: string, unit: string, rate: number): Promise<void>;
 }
 
+// Bill Qty is auto: max(order, actual); total mirrors actual
+function withLunchBillQty<T extends { orderQty?: any; actual?: any }>(r: T): T {
+  const o = Number(r.orderQty) || 0, a = Number(r.actual) || 0;
+  return { ...r, orderQty: o, actual: a, total: a, billQty: Math.max(o, a) };
+}
+
 export class DatabaseStorage implements IStorage {
   async getVegetableItems(): Promise<VegetableItem[]> {
     return await db.select().from(vegetableItems).orderBy(vegetableItems.name);
@@ -3083,17 +3089,18 @@ export class DatabaseStorage implements IStorage {
       eq(unichEmLunchEntries.location, location),
     ];
     if (mealType) conditions.push(eq(unichEmLunchEntries.mealType, mealType));
-    return await db.select().from(unichEmLunchEntries).where(and(...conditions)).orderBy(unichEmLunchEntries.entryDate);
+    const rows = await db.select().from(unichEmLunchEntries).where(and(...conditions)).orderBy(unichEmLunchEntries.entryDate);
+    return rows.map(withLunchBillQty);
   }
   async getUnichEmLunchEntryById(id: number): Promise<UnichEmLunchEntry | undefined> {
     const rows = await db.select().from(unichEmLunchEntries).where(eq(unichEmLunchEntries.id, id));
     return rows[0];
   }
   async createUnichEmLunchEntry(data: any): Promise<UnichEmLunchEntry> {
-    return saveDailyEntry(pool, { table: unichEmLunchEntries, scope: ["location", "mealType"] }, { ...data, mealType: data.mealType || "lunch" });
+    return saveDailyEntry(pool, { table: unichEmLunchEntries, scope: ["location", "mealType"] }, withLunchBillQty({ ...data, mealType: data.mealType || "lunch" }));
   }
   async updateUnichEmLunchEntry(id: number, data: any): Promise<UnichEmLunchEntry> {
-    return saveDailyEntry(pool, { table: unichEmLunchEntries, scope: ["location", "mealType"], immutableDate: true }, data, id);
+    return saveDailyEntry(pool, { table: unichEmLunchEntries, scope: ["location", "mealType"], immutableDate: true }, withLunchBillQty(data), id);
   }
   async deleteUnichEmLunchEntry(id: number): Promise<void> {
     await db.delete(unichEmLunchEntries).where(eq(unichEmLunchEntries.id, id));
@@ -3218,8 +3225,8 @@ export class DatabaseStorage implements IStorage {
   async getUnichEmLunchYearlySummary(year: number): Promise<{ month: number; lunch: number; dinner: number }[]> {
     const [rows] = await db.execute(sql`
       SELECT month,
-        COALESCE(SUM(CASE WHEN meal_type='lunch' THEN bill_qty ELSE 0 END),0) AS lunch,
-        COALESCE(SUM(CASE WHEN meal_type='dinner' THEN bill_qty ELSE 0 END),0) AS dinner
+        COALESCE(SUM(CASE WHEN meal_type='lunch' THEN GREATEST(order_qty, actual) ELSE 0 END),0) AS lunch,
+        COALESCE(SUM(CASE WHEN meal_type='dinner' THEN GREATEST(order_qty, actual) ELSE 0 END),0) AS dinner
       FROM unichem_lunch_entries WHERE year = ${year}
       GROUP BY month ORDER BY month
     `) as any;
@@ -3231,7 +3238,7 @@ export class DatabaseStorage implements IStorage {
   async getUnichEmSundayLunchYearlySummary(year: number): Promise<{ month: number; sundayLunch: number }[]> {
     const [rows] = await db.execute(sql`
       SELECT month,
-        COALESCE(SUM(CASE WHEN meal_type='lunch' THEN bill_qty ELSE 0 END),0) AS sundayLunch
+        COALESCE(SUM(CASE WHEN meal_type='lunch' THEN GREATEST(order_qty, actual) ELSE 0 END),0) AS sundayLunch
       FROM unichem_lunch_entries
       WHERE year = ${year} AND DAYOFWEEK(entry_date) = 1
       GROUP BY month ORDER BY month
