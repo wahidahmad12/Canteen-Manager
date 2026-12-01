@@ -5735,14 +5735,8 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
     enabled: viewMode === 'yearly',
     queryFn: () => fetch(`/api/unichem-lunch-entries/yearly-summary?year=${summaryYear}`, { credentials: 'include' }).then(r => r.json()),
   });
-  const { data: yrSundayLunch = [], isLoading: yrSundayLoading } = useQuery<{ month: number; sundayLunch: number }[]>({
-    queryKey: ['/api/unichem-lunch-entries/yearly-sunday-summary', summaryYear],
-    enabled: viewMode === 'yearly',
-    queryFn: () => fetch(`/api/unichem-lunch-entries/yearly-sunday-summary?year=${summaryYear}`, { credentials: 'include' }).then(r => r.json()),
-  });
-
   const monthlyLoading = sMainL || sUnit2L || sCoeL || lMainL || lUnit2L || lCoeL || dMainL || dUnit2L || dCoeL;
-  const isLoading = viewMode === 'monthly' ? monthlyLoading : (yrSnacksLoading || yrLunchLoading || yrSundayLoading);
+  const isLoading = viewMode === 'monthly' ? monthlyLoading : (yrSnacksLoading || yrLunchLoading);
   const sumF = (arr: any[], f: string) => arr.reduce((s: number, r: any) => s + (r[f] || 0), 0);
 
   // Build aggregated daily rows for snacks (all locations combined by date)
@@ -5760,8 +5754,7 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
       breakfast: allSnackRows.filter(r => r.entryDate === d).reduce((s, r) => s + (r.breakfast || 0), 0),
       eveningSnacks: allSnackRows.filter(r => r.entryDate === d).reduce((s, r) => s + (r.eveningSnacks || 0), 0),
       nightSnacks: allSnackRows.filter(r => r.entryDate === d).reduce((s, r) => s + (r.nightSnacks || 0), 0),
-      // Sunday Extra auto-latched from Sunday Lunch Bill Qty (Form 2)
-      sundayExtraSnacks: isSunday(d) ? lunchQtyOnDay : allSnackRows.filter(r => r.entryDate === d).reduce((s, r) => s + (r.sundayExtraSnacks || 0), 0),
+      sundayExtraSnacks: isSunday(d) ? allSnackRows.filter(r => r.entryDate === d).reduce((s, r) => s + (r.sundayExtraSnacks || 0), 0) : 0,
       lunch: lunchQtyOnDay,
       dinner: allDinnerRows.filter(r => r.entryDate === d).reduce((s, r) => s + (r.billQty || 0), 0),
     };
@@ -5817,13 +5810,12 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
         MONTHS.forEach((mName, mi) => {
           const s = yrSnacks.find((r: any) => r.month === mi + 1);
           const l = yrLunchData.find((r: any) => r.month === mi + 1);
-          const sl = yrSundayLunch.find((r: any) => r.month === mi + 1);
-          const se = sl?.sundayLunch || 0;
+          const se = s?.sundayExtraSnacks || 0;
           const tot = (s?.breakfast||0)+(s?.eveningSnacks||0)+(s?.nightSnacks||0)+se+(l?.lunch||0)+(l?.dinner||0);
           const dr = ws.addRow([mName, s?.breakfast||'', s?.eveningSnacks||'', s?.nightSnacks||'', se||'', l?.lunch||'', l?.dinner||'', tot||'']);
           dr.eachCell((c: any) => { c.border=thin; c.alignment={horizontal:'center'}; });
         });
-        const totalSE = yrSundayLunch.reduce((s, r) => s + (r.sundayLunch||0), 0);
+        const totalSE = sumF(yrSnacks, 'sundayExtraSnacks');
         const totRow = ws.addRow(['Grand Total', sumF(yrSnacks,'breakfast')||'', sumF(yrSnacks,'eveningSnacks')||'', sumF(yrSnacks,'nightSnacks')||'', totalSE||'', sumF(yrLunchData,'lunch')||'', sumF(yrLunchData,'dinner')||'',
           sumF(yrSnacks,'breakfast')+sumF(yrSnacks,'eveningSnacks')+sumF(yrSnacks,'nightSnacks')+totalSE+sumF(yrLunchData,'lunch')+sumF(yrLunchData,'dinner')||'']);
         totRow.eachCell((c: any) => { c.font={bold:true}; c.fill=mkFill('FFE8F0FE'); c.border=thin; c.alignment={horizontal:'center'}; });
@@ -5834,8 +5826,8 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
     } catch(err: any) { toast({ title:'Export Failed', description:err.message, variant:'destructive' }); }
   };
 
-  const YearlyTable = ({ snacksData, lunchData, sundayLunchData, title, hStyle }: { snacksData: any[]; lunchData: any[]; sundayLunchData: any[]; title: string; hStyle: React.CSSProperties }) => {
-    const totalSundayLunch = sundayLunchData.reduce((s, r) => s + (r.sundayLunch||0), 0);
+  const YearlyTable = ({ snacksData, lunchData, title, hStyle }: { snacksData: any[]; lunchData: any[]; title: string; hStyle: React.CSSProperties }) => {
+    const totalSundayExtra = snacksData.reduce((s, r) => s + (r.sundayExtraSnacks||0), 0);
     return (
       <div className="mb-5">
         <div className="text-center font-bold text-sm py-1.5" style={{ background: hStyle.background as string, color:'#fff' }}>{title} — {yearLabel}</div>
@@ -5855,8 +5847,7 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
               {MONTHS.map((mName, mi) => {
                 const s = snacksData.find(r => r.month === mi + 1);
                 const l = lunchData.find(r => r.month === mi + 1);
-                const sl = sundayLunchData.find(r => r.month === mi + 1);
-                const se = sl?.sundayLunch || 0;
+                const se = s?.sundayExtraSnacks || 0;
                 const tot = (s?.breakfast||0)+(s?.eveningSnacks||0)+(s?.nightSnacks||0)+se+(l?.lunch||0)+(l?.dinner||0);
                 return (
                   <tr key={mi} style={{ background: mi % 2 === 0 ? '#f9fafb' : '#fff' }}>
@@ -5870,10 +5861,10 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
               })}
               <tr>
                 <td style={tdTot}>Grand Total</td>
-                {[sumF(yrSnacks,'breakfast'),sumF(yrSnacks,'eveningSnacks'),sumF(yrSnacks,'nightSnacks'),totalSundayLunch,sumF(yrLunchData,'lunch'),sumF(yrLunchData,'dinner')].map((v, fi) => (
+                {[sumF(yrSnacks,'breakfast'),sumF(yrSnacks,'eveningSnacks'),sumF(yrSnacks,'nightSnacks'),totalSundayExtra,sumF(yrLunchData,'lunch'),sumF(yrLunchData,'dinner')].map((v, fi) => (
                   <td key={fi} style={tdTot}>{v || '—'}</td>
                 ))}
-                <td style={{ ...tdTot, background:'#bbf7d0' }}>{sumF(yrSnacks,'breakfast')+sumF(yrSnacks,'eveningSnacks')+sumF(yrSnacks,'nightSnacks')+totalSundayLunch+sumF(yrLunchData,'lunch')+sumF(yrLunchData,'dinner') || '—'}</td>
+                <td style={{ ...tdTot, background:'#bbf7d0' }}>{sumF(yrSnacks,'breakfast')+sumF(yrSnacks,'eveningSnacks')+sumF(yrSnacks,'nightSnacks')+totalSundayExtra+sumF(yrLunchData,'lunch')+sumF(yrLunchData,'dinner') || '—'}</td>
               </tr>
             </tbody>
           </table>
@@ -6004,7 +5995,7 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
           </>
         )}
         {!isLoading && viewMode === 'yearly' && (<>
-          <YearlyTable snacksData={yrSnacks} lunchData={yrLunchData} sundayLunchData={yrSundayLunch} title="Unichem — All Locations Combined Yearly Summary" hStyle={thT} />
+          <YearlyTable snacksData={yrSnacks} lunchData={yrLunchData} title="Unichem — All Locations Combined Yearly Summary" hStyle={thT} />
           {/* Unichem Yearly Rate Wise Summary */}
           {(() => {
             const fmt = (n: number) => n ? `₹${n.toLocaleString('en-IN')}` : '—';
@@ -6038,10 +6029,8 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
                       {MONTHS.map((mName, mi) => {
                         const s = yrSnacks.find((r: any) => r.month === mi+1);
                         const l = yrLunchData.find((r: any) => r.month === mi+1);
-                        const sl = yrSundayLunch.find((r: any) => r.month === mi+1);
                         const bf=s?.breakfast||0, es=s?.eveningSnacks||0, ns=s?.nightSnacks||0;
-                        // Sunday Extra: always from Sunday Lunch Bill Qty (Form 2)
-                        const se = sl?.sundayLunch || 0;
+                        const se = s?.sundayExtraSnacks || 0;
                         const lu=l?.lunch||0, di=l?.dinner||0;
                         const grand = bf*UNICHEM_MEAL_RATES.breakfast+es*UNICHEM_MEAL_RATES.evening+ns*UNICHEM_MEAL_RATES.night+se*UNICHEM_MEAL_RATES.sunday+lu*UNICHEM_MEAL_RATES.lunch+di*UNICHEM_MEAL_RATES.dinner;
                         const bg = mi%2===0 ? '#f9fafb' : '#fff';
@@ -6062,7 +6051,7 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
                       })}
                       {(() => {
                         const bf=sumS('breakfast'), es=sumS('eveningSnacks'), ns=sumS('nightSnacks');
-                        const se = yrSundayLunch.reduce((s, r) => s + r.sundayLunch, 0);
+                        const se = sumS('sundayExtraSnacks');
                         const lu=sumL('lunch'), di=sumL('dinner');
                         const grand = bf*UNICHEM_MEAL_RATES.breakfast+es*UNICHEM_MEAL_RATES.evening+ns*UNICHEM_MEAL_RATES.night+se*UNICHEM_MEAL_RATES.sunday+lu*UNICHEM_MEAL_RATES.lunch+di*UNICHEM_MEAL_RATES.dinner;
                         return (
