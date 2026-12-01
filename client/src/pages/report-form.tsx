@@ -18,6 +18,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@shared/routes";
 import { insertDailyReportSchema, insertExpenseItemSchema } from "@shared/schema";
 import type { VoiceExpenseItem } from "@/lib/voice-expense";
+import { updateExpenseValues, type ExpenseField } from "@/lib/expense-calculation";
 import {
   Select,
   SelectContent,
@@ -187,7 +188,7 @@ export default function ReportForm() {
     otherItems.map((item) => [item.name, { rate: item.rate, uom: item.uom || "Pcs" }])
   );
 
-  const [lastEdited, setLastEdited] = useState<Record<number, 'rate' | 'amount'>>({});
+  const derivedFields = useRef<Record<string, ExpenseField | undefined>>({});
   const [updatingOB, setUpdatingOB] = useState(false);
   const [updatingReceived, setUpdatingReceived] = useState(false);
 
@@ -423,15 +424,19 @@ export default function ReportForm() {
   const totalCash = Number(openingBalance) + Number(receivedAmount) + Number(giveByWahid);
   const balanceInHand = totalCash - grandTotalExpense;
 
-  const handleItemChange = (index: number, field: 'qty' | 'rate', value: string) => {
+  const handleItemChange = (index: number, field: ExpenseField, value: string) => {
     const numValue = parseFloat(value) || 0;
-    const currentItem = items[index];
-    const newQty = field === 'qty' ? numValue : Number(currentItem.qty);
-    const newRate = field === 'rate' ? numValue : Number(currentItem.rate);
-    const newAmount = newQty * newRate;
-
-    form.setValue(`items.${index}.${field}`, numValue);
-    form.setValue(`items.${index}.amount`, newAmount);
+    const currentItem = form.getValues(`items.${index}`);
+    const id = fields[index].id;
+    const result = updateExpenseValues({
+      qty: Number(currentItem?.qty) || 0,
+      rate: Number(currentItem?.rate) || 0,
+      amount: Number(currentItem?.amount) || 0,
+    }, field, numValue, derivedFields.current[id]);
+    derivedFields.current[id] = result.derived;
+    for (const key of ["qty", "rate", "amount"] as const) {
+      form.setValue(`items.${index}.${key}`, result.values[key], { shouldDirty: true });
+    }
   };
 
   const onSubmit = async (data: FormValues) => {
@@ -747,15 +752,7 @@ export default function ReportForm() {
                           value={items[index]?.qty || ''}
                           onFocus={(e) => e.target.select()}
                           onChange={(e) => {
-                            const val = parseFloat(e.target.value) || 0;
-                            form.setValue(`items.${index}.qty`, val);
-                            if (lastEdited[index] === 'amount') {
-                              const amt = Number(items[index]?.amount) || 0;
-                              if (val > 0) form.setValue(`items.${index}.rate`, amt / val);
-                            } else {
-                              const rate = Number(items[index]?.rate) || 0;
-                              form.setValue(`items.${index}.amount`, val * rate);
-                            }
+                            handleItemChange(index, 'qty', e.target.value);
                           }}
                         />
                       </div>
@@ -770,11 +767,7 @@ export default function ReportForm() {
                           value={items[index]?.rate || ''}
                           onFocus={(e) => e.target.select()}
                           onChange={(e) => {
-                            const val = parseFloat(e.target.value) || 0;
-                            const qty = Number(items[index]?.qty) || 0;
-                            form.setValue(`items.${index}.rate`, val);
-                            setLastEdited(prev => ({ ...prev, [index]: 'rate' }));
-                            form.setValue(`items.${index}.amount`, qty * val);
+                            handleItemChange(index, 'rate', e.target.value);
                           }}
                         />
                       </div>
@@ -789,13 +782,7 @@ export default function ReportForm() {
                           value={items[index]?.amount || ''}
                           onFocus={(e) => e.target.select()}
                           onChange={(e) => {
-                            const val = parseFloat(e.target.value) || 0;
-                            const qty = Number(items[index]?.qty) || 0;
-                            form.setValue(`items.${index}.amount`, val);
-                            setLastEdited(prev => ({ ...prev, [index]: 'amount' }));
-                            if (qty > 0) {
-                              form.setValue(`items.${index}.rate`, val / qty);
-                            }
+                            handleItemChange(index, 'amount', e.target.value);
                           }}
                         />
                       </div>
@@ -840,14 +827,7 @@ export default function ReportForm() {
                             {...form.register(`items.${index}.qty` as const, {
                               valueAsNumber: true,
                               onChange: (e) => {
-                                const val = parseFloat(e.target.value) || 0;
-                                if (lastEdited[index] === 'amount') {
-                                  const amt = Number(items[index]?.amount) || 0;
-                                  if (val > 0) form.setValue(`items.${index}.rate`, amt / val);
-                                } else {
-                                  const rate = Number(items[index]?.rate) || 0;
-                                  form.setValue(`items.${index}.amount`, val * rate);
-                                }
+                                handleItemChange(index, 'qty', e.target.value);
                               }
                             })}
                           />
@@ -863,10 +843,7 @@ export default function ReportForm() {
                             {...form.register(`items.${index}.rate` as const, {
                               valueAsNumber: true,
                               onChange: (e) => {
-                                const val = parseFloat(e.target.value) || 0;
-                                const qty = Number(items[index]?.qty) || 0;
-                                setLastEdited(prev => ({ ...prev, [index]: 'rate' }));
-                                form.setValue(`items.${index}.amount`, qty * val);
+                                handleItemChange(index, 'rate', e.target.value);
                               }
                             })}
                           />
@@ -882,12 +859,7 @@ export default function ReportForm() {
                             {...form.register(`items.${index}.amount` as const, {
                               valueAsNumber: true,
                               onChange: (e) => {
-                                const val = parseFloat(e.target.value) || 0;
-                                const qty = Number(items[index]?.qty) || 0;
-                                setLastEdited(prev => ({ ...prev, [index]: 'amount' }));
-                                if (qty > 0) {
-                                  form.setValue(`items.${index}.rate`, val / qty);
-                                }
+                                handleItemChange(index, 'amount', e.target.value);
                               }
                             })}
                           />
@@ -957,9 +929,7 @@ export default function ReportForm() {
                             const masterInfo = itemMasterRateMap.get(val);
                             const rateToUse = lastRate || (masterInfo?.rate) || 0;
                             if (rateToUse && !items[index]?.rate) {
-                              form.setValue(`items.${index}.rate`, rateToUse);
-                              const qty = Number(items[index]?.qty) || 0;
-                              form.setValue(`items.${index}.amount`, qty * rateToUse);
+                              handleItemChange(index, 'rate', String(rateToUse));
                             }
                             if (masterInfo?.uom) {
                               form.setValue(`items.${index}.uom`, masterInfo.uom);
@@ -1020,15 +990,7 @@ export default function ReportForm() {
                           value={items[index]?.qty || ''}
                           onFocus={(e) => e.target.select()}
                           onChange={(e) => {
-                            const val = parseFloat(e.target.value) || 0;
-                            form.setValue(`items.${index}.qty`, val);
-                            if (lastEdited[index] === 'amount') {
-                              const amt = Number(items[index]?.amount) || 0;
-                              if (val > 0) form.setValue(`items.${index}.rate`, amt / val);
-                            } else {
-                              const rate = Number(items[index]?.rate) || 0;
-                              form.setValue(`items.${index}.amount`, val * rate);
-                            }
+                            handleItemChange(index, 'qty', e.target.value);
                           }}
                         />
                       </div>
@@ -1043,11 +1005,7 @@ export default function ReportForm() {
                           value={items[index]?.rate || ''}
                           onFocus={(e) => e.target.select()}
                           onChange={(e) => {
-                            const val = parseFloat(e.target.value) || 0;
-                            const qty = Number(items[index]?.qty) || 0;
-                            form.setValue(`items.${index}.rate`, val);
-                            setLastEdited(prev => ({ ...prev, [index]: 'rate' }));
-                            form.setValue(`items.${index}.amount`, qty * val);
+                            handleItemChange(index, 'rate', e.target.value);
                           }}
                         />
                       </div>
@@ -1062,13 +1020,7 @@ export default function ReportForm() {
                           value={items[index]?.amount || ''}
                           onFocus={(e) => e.target.select()}
                           onChange={(e) => {
-                            const val = parseFloat(e.target.value) || 0;
-                            const qty = Number(items[index]?.qty) || 0;
-                            form.setValue(`items.${index}.amount`, val);
-                            setLastEdited(prev => ({ ...prev, [index]: 'amount' }));
-                            if (qty > 0) {
-                              form.setValue(`items.${index}.rate`, val / qty);
-                            }
+                            handleItemChange(index, 'amount', e.target.value);
                           }}
                         />
                       </div>
@@ -1116,9 +1068,7 @@ export default function ReportForm() {
                               const masterInfo = itemMasterRateMap.get(val);
                               const rateToUse = lastRate || (masterInfo?.rate) || 0;
                               if (rateToUse && !items[index]?.rate) {
-                                form.setValue(`items.${index}.rate`, rateToUse);
-                                const qty = Number(items[index]?.qty) || 0;
-                                form.setValue(`items.${index}.amount`, qty * rateToUse);
+                                handleItemChange(index, 'rate', String(rateToUse));
                               }
                               if (masterInfo?.uom) {
                                 form.setValue(`items.${index}.uom`, masterInfo.uom);
@@ -1171,14 +1121,7 @@ export default function ReportForm() {
                             {...form.register(`items.${index}.qty` as const, {
                               valueAsNumber: true,
                               onChange: (e) => {
-                                const val = parseFloat(e.target.value) || 0;
-                                if (lastEdited[index] === 'amount') {
-                                  const amt = Number(items[index]?.amount) || 0;
-                                  if (val > 0) form.setValue(`items.${index}.rate`, amt / val);
-                                } else {
-                                  const rate = Number(items[index]?.rate) || 0;
-                                  form.setValue(`items.${index}.amount`, val * rate);
-                                }
+                                handleItemChange(index, 'qty', e.target.value);
                               }
                             })}
                           />
@@ -1193,10 +1136,7 @@ export default function ReportForm() {
                             {...form.register(`items.${index}.rate` as const, {
                               valueAsNumber: true,
                               onChange: (e) => {
-                                const val = parseFloat(e.target.value) || 0;
-                                const qty = Number(items[index]?.qty) || 0;
-                                setLastEdited(prev => ({ ...prev, [index]: 'rate' }));
-                                form.setValue(`items.${index}.amount`, qty * val);
+                                handleItemChange(index, 'rate', e.target.value);
                               }
                             })}
                           />
@@ -1211,12 +1151,7 @@ export default function ReportForm() {
                             {...form.register(`items.${index}.amount` as const, {
                               valueAsNumber: true,
                               onChange: (e) => {
-                                const val = parseFloat(e.target.value) || 0;
-                                const qty = Number(items[index]?.qty) || 0;
-                                setLastEdited(prev => ({ ...prev, [index]: 'amount' }));
-                                if (qty > 0) {
-                                  form.setValue(`items.${index}.rate`, val / qty);
-                                }
+                                handleItemChange(index, 'amount', e.target.value);
                               }
                             })}
                           />
@@ -1320,9 +1255,7 @@ export default function ReportForm() {
                             form.setValue(`items.${index}.description`, val);
                             const masterInfo = otherItemRateMap.get(val);
                             if (masterInfo?.rate && !items[index]?.rate) {
-                              form.setValue(`items.${index}.rate`, masterInfo.rate);
-                              const qty = Number(items[index]?.qty) || 0;
-                              form.setValue(`items.${index}.amount`, qty * masterInfo.rate);
+                              handleItemChange(index, 'rate', String(masterInfo.rate));
                             }
                             if (masterInfo?.uom) {
                               form.setValue(`items.${index}.uom`, masterInfo.uom);
@@ -1386,15 +1319,7 @@ export default function ReportForm() {
                           value={items[index]?.qty || ''}
                           onFocus={(e) => e.target.select()}
                           onChange={(e) => {
-                            const val = parseFloat(e.target.value) || 0;
-                            form.setValue(`items.${index}.qty`, val);
-                            if (lastEdited[index] === 'amount') {
-                              const amt = Number(items[index]?.amount) || 0;
-                              if (val > 0) form.setValue(`items.${index}.rate`, amt / val);
-                            } else {
-                              const rate = Number(items[index]?.rate) || 0;
-                              form.setValue(`items.${index}.amount`, val * rate);
-                            }
+                            handleItemChange(index, 'qty', e.target.value);
                           }}
                         />
                       </div>
@@ -1410,11 +1335,7 @@ export default function ReportForm() {
                           value={items[index]?.rate || ''}
                           onFocus={(e) => e.target.select()}
                           onChange={(e) => {
-                            const val = parseFloat(e.target.value) || 0;
-                            const qty = Number(items[index]?.qty) || 0;
-                            form.setValue(`items.${index}.rate`, val);
-                            setLastEdited(prev => ({ ...prev, [index]: 'rate' }));
-                            form.setValue(`items.${index}.amount`, qty * val);
+                            handleItemChange(index, 'rate', e.target.value);
                           }}
                         />
                       </div>
@@ -1430,13 +1351,7 @@ export default function ReportForm() {
                           value={items[index]?.amount || ''}
                           onFocus={(e) => e.target.select()}
                           onChange={(e) => {
-                            const val = parseFloat(e.target.value) || 0;
-                            const qty = Number(items[index]?.qty) || 0;
-                            form.setValue(`items.${index}.amount`, val);
-                            setLastEdited(prev => ({ ...prev, [index]: 'amount' }));
-                            if (qty > 0) {
-                              form.setValue(`items.${index}.rate`, val / qty);
-                            }
+                            handleItemChange(index, 'amount', e.target.value);
                           }}
                         />
                       </div>
@@ -1482,9 +1397,7 @@ export default function ReportForm() {
                               form.setValue(`items.${index}.description`, val);
                               const masterInfo = otherItemRateMap.get(val);
                               if (masterInfo?.rate && !items[index]?.rate) {
-                                form.setValue(`items.${index}.rate`, masterInfo.rate);
-                                const qty = Number(items[index]?.qty) || 0;
-                                form.setValue(`items.${index}.amount`, qty * masterInfo.rate);
+                                handleItemChange(index, 'rate', String(masterInfo.rate));
                               }
                               if (masterInfo?.uom) {
                                 form.setValue(`items.${index}.uom`, masterInfo.uom);
@@ -1532,15 +1445,7 @@ export default function ReportForm() {
                             value={items[index]?.qty || ''}
                             onFocus={(e) => e.target.select()}
                             onChange={(e) => {
-                              const val = parseFloat(e.target.value) || 0;
-                              form.setValue(`items.${index}.qty`, val);
-                              if (lastEdited[index] === 'amount') {
-                                const amt = Number(items[index]?.amount) || 0;
-                                if (val > 0) form.setValue(`items.${index}.rate`, amt / val);
-                              } else {
-                                const rate = Number(items[index]?.rate) || 0;
-                                form.setValue(`items.${index}.amount`, val * rate);
-                              }
+                              handleItemChange(index, 'qty', e.target.value);
                             }}
                           />
                         </td>
@@ -1554,10 +1459,7 @@ export default function ReportForm() {
                             {...form.register(`items.${index}.rate` as const, {
                               valueAsNumber: true,
                               onChange: (e) => {
-                                const val = parseFloat(e.target.value) || 0;
-                                const qty = Number(items[index]?.qty) || 0;
-                                setLastEdited(prev => ({ ...prev, [index]: 'rate' }));
-                                form.setValue(`items.${index}.amount`, qty * val);
+                                handleItemChange(index, 'rate', e.target.value);
                               }
                             })}
                           />
@@ -1572,12 +1474,7 @@ export default function ReportForm() {
                             {...form.register(`items.${index}.amount` as const, {
                               valueAsNumber: true,
                               onChange: (e) => {
-                                const val = parseFloat(e.target.value) || 0;
-                                const qty = Number(items[index]?.qty) || 0;
-                                setLastEdited(prev => ({ ...prev, [index]: 'amount' }));
-                                if (qty > 0) {
-                                  form.setValue(`items.${index}.rate`, val / qty);
-                                }
+                                handleItemChange(index, 'amount', e.target.value);
                               }
                             })}
                           />
