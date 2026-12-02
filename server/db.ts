@@ -589,6 +589,16 @@ async function initPool(): Promise<void> {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       KEY idx_meal_tp_date (entry_date)
     )`,
+    `CREATE TABLE IF NOT EXISTS client_item_rate_history (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      client_id INT NOT NULL,
+      item_id INT NOT NULL,
+      rate DECIMAL(12,3) NOT NULL,
+      effective_from DATE NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_client_item_effective (client_id, item_id, effective_from),
+      KEY idx_client_item_effective_lookup (client_id, item_id, effective_from)
+    )`,
   ];
   for (const sql of migrations) {
     try { await pool.execute(sql); } catch (e: any) { console.log('[db] migration note:', e.message?.slice(0, 80)); }
@@ -675,6 +685,11 @@ async function initPool(): Promise<void> {
       );
     }
   } catch (e: any) { console.log('[db] banana rates seed note:', e.message?.slice(0, 120)); }
+
+  try {
+    const { seedRateHistory } = await import("./rate-history");
+    await seedRateHistory();
+  } catch (e: any) { console.log('[db] rate history backfill note:', e.message?.slice(0, 120)); }
 }
 
 export const dbReady = initPool();

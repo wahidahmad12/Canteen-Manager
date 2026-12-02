@@ -1,4 +1,5 @@
 import { CiplaStatementPanel } from "./cipla-statement";
+import { RateUpdateDialog } from "@/components/rate-update-dialog";
 import { PEC_DEFAULT_RATES, UBL_YEARLY_RATES } from "@/lib/client-summary-rates";
 import { DATE_ENTRY_RATE_DEFAULTS, DATE_ENTRY_RATE_FIELDS, type RateClient } from "@shared/date-entry-rates";
 import { useState, useRef, useEffect, useMemo, Fragment } from "react";
@@ -15,6 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { Plus, Trash2, Printer, Loader2, Save, AlertTriangle, CheckCircle2, FileDown, FileUp, RefreshCw } from "lucide-react";
+import { useLang } from "@/contexts/language-context";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const WEEKDAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
@@ -9028,6 +9030,7 @@ const CLIENT_OPTIONS = [
 export function DateEntryTab() {
   const now = new Date();
   const { data: currentUser } = useCurrentUser();
+  const { tr } = useLang();
 
   const { data: managedClients = [] } = useClientNames();
   const customClientOptions = useMemo(() => {
@@ -9062,6 +9065,7 @@ export function DateEntryTab() {
   const [unichEmSubTab, setUnichEmSubTab] = useState("unichem_snacks");
   const [loadKey, setLoadKey] = useState(0);
   const [isLoadPending, setIsLoadPending] = useState(false);
+  const [rateDialogOpen, setRateDialogOpen] = useState(false);
 
   useEffect(() => {
     if (allowedClients.length > 0 && !allowedClients.find(o => o.value === selectedClient)) {
@@ -9149,6 +9153,11 @@ export function DateEntryTab() {
             </Button>
           </div>
         )}
+        {currentUser?.role === "admin" && (
+          <Button type="button" variant="outline" className="h-10 gap-2" onClick={() => setRateDialogOpen(true)}>
+            {tr("updateRates")}
+          </Button>
+        )}
       </div>
       {selectedClient !== "dashboard" && (
         <Badge variant="outline" className="text-xs font-medium bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-700 w-fit mb-3 sm:hidden">
@@ -9164,6 +9173,7 @@ export function DateEntryTab() {
         <DateEntryRateEditor client={selectedClient} month={parseInt(month)} year={parseInt(year)} />}
       {selectedClient === "pec_ventures" && currentUser?.role === "admin" &&
         <DateEntryRateEditor client="pec" month={parseInt(month)} year={parseInt(year)} />}
+      <RateUpdateDialog open={rateDialogOpen} onOpenChange={setRateDialogOpen} />
       {selectedClient === "ubl" && (
         <Tabs value={ublSubTab} onValueChange={setUblSubTab}>
           <TabsList className="mb-4 flex-wrap h-auto">

@@ -27,6 +27,7 @@ import { DateEntryTab } from "./date-entry-tab";
 import { TaxInvoiceTab } from "./tax-invoice-tab";
 import { branchGstNo, type ClientBranch } from "@shared/client-offices";
 import { OpenQuotationTab } from "@/components/open-quotation-tab";
+import { RateUpdateDialog } from "@/components/rate-update-dialog";
 
 interface PurchaseOrderType {
   id: number;
@@ -810,6 +811,7 @@ export default function SalesInvoicePage() {
   const [printSelIds, setPrintSelIds] = useState<Set<number>>(new Set());
   const [waOpen, setWaOpen] = useState(false);
   const [waSelIds, setWaSelIds] = useState<Set<number>>(new Set());
+  const [rateDialogOpen, setRateDialogOpen] = useState(false);
 
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
@@ -1014,12 +1016,18 @@ export default function SalesInvoicePage() {
             </div>
           </div>
           <div className="flex gap-2">
+            {currentUser?.role === "admin" && (
+              <Button variant="outline" size="sm" onClick={() => setRateDialogOpen(true)} data-testid="button-update-rates">
+                Update Rates
+              </Button>
+            )}
             <Link href="/sales-dashboard">
               <Button variant="outline" size="sm" className="border-violet-300 text-violet-700 hover:bg-violet-50 dark:border-violet-700 dark:text-violet-400" data-testid="button-sales-dashboard">
                 <BarChart3 className="w-4 h-4 sm:mr-2" /> <span className="hidden sm:inline">Dashboard</span>
               </Button>
             </Link>
           </div>
+          <RateUpdateDialog open={rateDialogOpen} onOpenChange={setRateDialogOpen} />
 
           <Dialog open={dialogOpen} onOpenChange={(o) => { if (!o) closeDialog(); }}>
             <DialogContent className="max-w-lg sm:max-w-2xl">

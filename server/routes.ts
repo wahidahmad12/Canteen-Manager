@@ -32,7 +32,8 @@ import { registerMealRegisterRoutes } from "./meal-register-routes";
 import { saveUblContractorMeals } from "./daily-entry-save";
 import { getPecRates, setPecRates, ensurePecRates } from "./pec-rate-history";
 import { PEC_RATE_KEYS, type PecRateKey } from "../shared/pec-rate-history";
-import { DATE_ENTRY_RATE_DEFAULTS, resolveDateEntryRates, resolveRateMap, type RateClient, type RateChange } from "../shared/date-entry-rates";
+import { DATE_ENTRY_RATE_DEFAULTS, type RateClient } from "../shared/date-entry-rates";
+import { getCurrentRates, getRateHistory, bulkUpdateRates } from "./rate-history";
 
 const webauthnRegChallenges = new Map<number, string>();
 const webauthnAuthChallenges = new Map<number, string>();
@@ -564,6 +565,48 @@ export async function registerRoutes(
         return res.status(400).json({ message: err.errors[0].message });
       }
       throw err;
+    }
+  });
+
+  app.get("/api/rates/current", requireAdmin, async (req, res) => {
+    const month = z.string().regex(/^(20\d{2}|2100)-(0[1-9]|1[0-2])$/).safeParse(req.query.month);
+    if (!month.success) return res.status(400).json({ message: "month must be YYYY-MM" });
+    try {
+      res.json(await getCurrentRates(month.data));
+    } catch (error) {
+      console.error("[rates] current lookup failed", error);
+      res.status(500).json({ message: "Failed to load rates" });
+    }
+  });
+
+  app.get("/api/rates/history/:clientId", requireAdmin, async (req, res) => {
+    const clientId = z.coerce.number().int().positive().safeParse(req.params.clientId);
+    if (!clientId.success) return res.status(400).json({ message: "Invalid client id" });
+    try {
+      res.json(await getRateHistory(clientId.data));
+    } catch (error) {
+      console.error("[rates] history lookup failed", error);
+      res.status(500).json({ message: "Failed to load rate history" });
+    }
+  });
+
+  app.post("/api/rates/bulk-update", requireAdmin, async (req, res) => {
+    const body = z.object({
+      effectiveFrom: z.string().regex(/^(20\d{2}|2100)-(0[1-9]|1[0-2])$/),
+      changes: z.array(z.object({
+        clientId: z.coerce.number().int().positive(),
+        itemId: z.coerce.number().int().positive(),
+        rate: z.coerce.number().finite().min(0).max(9999999.999),
+      })).max(500),
+    }).safeParse(req.body);
+    if (!body.success) return res.status(400).json({ message: "Invalid rate update payload", issues: body.error.issues });
+    try {
+      await bulkUpdateRates(body.data.effectiveFrom, body.data.changes);
+      res.json({ ok: true, updated: body.data.changes.length });
+    } catch (error: any) {
+      const status = error?.message?.includes("previous month") ? 400 : 500;
+      if (status === 500) console.error("[rates] bulk update failed", error);
+      res.status(status).json({ message: status === 400 ? error.message : "Failed to update rates" });
     }
   });
 
@@ -3869,13 +3912,14 @@ export async function registerRoutes(
           !Number.isInteger(year) || year < 2000 || year > 2100) {
         return res.status(400).json({ message: 'Invalid client or year' });
       }
-      const [rows]: any = await pool.query(
-        'SELECT client, item, rate, month, year FROM date_entry_rate_changes WHERE client = ? AND year <= ?',
-        [client, year],
-      );
-      res.json(Array.from({ length: 12 }, (_, i) => ({
-        month: i + 1, rates: resolveDateEntryRates(client, rows as RateChange[], i + 1, year),
-      })));
+      const months = await Promise.all(Array.from({ length: 12 }, (_, i) => getCurrentRates(`${year}-${String(i + 1).padStart(2, '0')}`)));
+      res.json(months.map((rows, i) => {
+        const selected = rows.find(row => row.key === client);
+        return {
+          month: i + 1,
+          rates: Object.fromEntries((selected?.items ?? []).map(item => [item.field, item.rate])),
+        };
+      }));
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
   app.put('/api/date-entry-rates', requireAdmin, async (req, res) => {
@@ -3899,11 +3943,14 @@ export async function registerRoutes(
         Math.abs(rate * 1000 - Math.round(rate * 1000)) > 1e-7)) {
         return res.status(400).json({ message: 'Invalid item or rate' });
       }
-      const values = entries.map(([item, rate]) => [client, item, month, year, rate]);
-      await pool.query(
-        'INSERT INTO date_entry_rate_changes (client, item, month, year, rate) VALUES ? ON DUPLICATE KEY UPDATE rate = VALUES(rate)',
-        [values],
-      );
+      const current = (await getCurrentRates(`${year}-${String(month).padStart(2, '0')}`)).find(row => row.key === client);
+      if (!current) throw new Error('Invalid client');
+      const unifiedChanges = entries.map(([item, rate]) => {
+        const catalogItem = current.items.find(entry => entry.field === item);
+        if (!catalogItem) throw new Error('Invalid item');
+        return { clientId: current.clientId, itemId: catalogItem.itemId, rate: Number(rate) };
+      });
+      await bulkUpdateRates(`${year}-${String(month).padStart(2, '0')}`, unifiedChanges);
       res.json({ ok: true });
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
@@ -3915,18 +3962,12 @@ export async function registerRoutes(
         return res.status(400).json({ message: 'Invalid client or year' });
       }
       const client = `custom_${clientId}`;
-      const [fields]: any = await pool.query(
-        'SELECT id, rate FROM client_form_fields WHERE client_id = ? AND active = 1',
-        [clientId],
-      );
-      const defaults = Object.fromEntries(fields.map((field: any) => [`field_${field.id}`, Number(field.rate) || 0]));
-      const [rows]: any = await pool.query(
-        'SELECT client, item, rate, month, year FROM date_entry_rate_changes WHERE client = ? AND year <= ?',
-        [client, year],
-      );
-      res.json(Array.from({ length: 12 }, (_, i) => ({
+      const months = await Promise.all(Array.from({ length: 12 }, (_, i) => getCurrentRates(`${year}-${String(i + 1).padStart(2, '0')}`)));
+      res.json(months.map((rows, i) => ({
         month: i + 1,
-        rates: resolveRateMap(defaults, client, rows as RateChange[], i + 1, year),
+        rates: Object.fromEntries(
+          (rows.find(row => row.key === client)?.items ?? []).map(item => [item.field, item.rate]),
+        ),
       })));
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
@@ -3957,10 +3998,14 @@ export async function registerRoutes(
         return res.status(400).json({ message: 'Invalid item or rate' });
       }
       const client = `custom_${clientId}`;
-      await pool.query(
-        'INSERT INTO date_entry_rate_changes (client, item, rate, month, year) VALUES ? ON DUPLICATE KEY UPDATE rate = VALUES(rate)',
-        [entries.map(([item, rate]) => [client, item, rate, month, year])],
-      );
+      const current = (await getCurrentRates(`${year}-${String(month).padStart(2, '0')}`)).find(row => row.key === client);
+      if (!current) throw new Error('Invalid client');
+      const unifiedChanges = entries.map(([item, rate]) => {
+        const catalogItem = current.items.find(entry => entry.field === item);
+        if (!catalogItem) throw new Error('Invalid item');
+        return { clientId: current.clientId, itemId: catalogItem.itemId, rate: Number(rate) };
+      });
+      await bulkUpdateRates(`${year}-${String(month).padStart(2, '0')}`, unifiedChanges);
       res.json({ ok: true });
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });

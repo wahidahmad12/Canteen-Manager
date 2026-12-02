@@ -3582,14 +3582,13 @@ export class DatabaseStorage implements IStorage {
     const [entryRows]: any = await pool.query(
       `SELECT e.field_id AS fieldId, e.entry_date AS entryDate, e.qty,
               COALESCE((
-                SELECT r.rate FROM date_entry_rate_changes r
-                WHERE r.client = CONCAT('custom_', f.client_id)
-                  AND r.item = CONCAT('field_', f.id)
-                  AND (r.year * 12 + r.month) <= (
-                    CAST(SUBSTRING(e.entry_date, 1, 4) AS UNSIGNED) * 12 +
-                    CAST(SUBSTRING(e.entry_date, 6, 2) AS UNSIGNED)
-                  )
-                ORDER BY r.year DESC, r.month DESC LIMIT 1
+        SELECT h.rate
+        FROM client_item_rate_history h
+        JOIN item_master i ON i.id = h.item_id
+        WHERE h.client_id = f.client_id
+          AND i.item_name = CONCAT('Custom Field ', f.id, ': ', f.label)
+          AND h.effective_from <= e.entry_date
+        ORDER BY h.effective_from DESC LIMIT 1
               ), e.rate) AS rate
        FROM client_form_entries e JOIN client_form_fields f ON f.id = e.field_id
        WHERE f.client_id = ? AND f.form_id = ? AND e.entry_date LIKE ? AND e.qty > 0`,
@@ -3618,14 +3617,13 @@ export class DatabaseStorage implements IStorage {
               cf.id AS formId, cf.name AS formName,
               CAST(SUBSTRING(e.entry_date, 6, 2) AS UNSIGNED) AS month,
               COALESCE(SUM(e.qty * COALESCE((
-                SELECT r.rate FROM date_entry_rate_changes r
-                WHERE r.client = CONCAT('custom_', cf.client_id)
-                  AND r.item = CONCAT('field_', f.id)
-                  AND (r.year * 12 + r.month) <= (
-                    CAST(SUBSTRING(e.entry_date, 1, 4) AS UNSIGNED) * 12 +
-                    CAST(SUBSTRING(e.entry_date, 6, 2) AS UNSIGNED)
-                  )
-                ORDER BY r.year DESC, r.month DESC LIMIT 1
+                SELECT h.rate
+                FROM client_item_rate_history h
+                JOIN item_master i ON i.id = h.item_id
+                WHERE h.client_id = cf.client_id
+                  AND i.item_name = CONCAT('Custom Field ', f.id, ': ', f.label)
+                  AND h.effective_from <= e.entry_date
+                ORDER BY h.effective_from DESC LIMIT 1
               ), e.rate)), 0) AS amount
        FROM client_forms cf
        JOIN client_names c ON c.id = cf.client_id

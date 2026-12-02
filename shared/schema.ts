@@ -183,6 +183,18 @@ export const clientNames = mysqlTable("client_names", {
   attendanceRadius: int("attendance_radius").default(200),
 });
 
+export const clientItemRateHistory = mysqlTable("client_item_rate_history", {
+  id: int("id").autoincrement().primaryKey(),
+  clientId: int("client_id").notNull(),
+  itemId: int("item_id").notNull(),
+  rate: decimal("rate", { precision: 12, scale: 3 }).notNull(),
+  effectiveFrom: date("effective_from").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+}, table => ({
+  clientItemEffective: uniqueIndex("uq_client_item_effective").on(table.clientId, table.itemId, table.effectiveFrom),
+  lookup: index("idx_client_item_effective_lookup").on(table.clientId, table.itemId, table.effectiveFrom),
+}));
+
 // Saved menus
 export const savedMenus = mysqlTable("saved_menus", {
   id: int("id").autoincrement().primaryKey(),

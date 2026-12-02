@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { DATE_ENTRY_RATE_DEFAULTS, resolveDateEntryRates, resolveRateMap } from "./date-entry-rates";
+import { resolveRateForDate } from "./rate-history";
 
 test("rates apply independently from their month across years and later changes", () => {
   const changes = [
@@ -58,4 +59,15 @@ test("custom field rates apply only to that client's field from the effective mo
   assert.equal(resolveRateMap({ field_42: 15 }, "custom_17", changes, 2, 2027).field_42, 15);
   assert.equal(resolveRateMap({ field_42: 15 }, "custom_17", changes, 3, 2027).field_42, 18.5);
   assert.equal(resolveRateMap({ field_42: 15 }, "custom_18", changes, 3, 2027).field_42, 99);
+});
+
+test("October and November keep the old rate when December is the effective month", () => {
+  const history = [
+    { clientId: 1, itemId: 2, rate: 60, effectiveFrom: "2000-01-01" },
+    { clientId: 1, itemId: 2, rate: 65, effectiveFrom: "2026-12-01" },
+  ];
+  assert.equal(resolveRateForDate(1, 2, "2026-10-15", history, 10), 60);
+  assert.equal(resolveRateForDate(1, 2, "2026-11-30", history, 10), 60);
+  assert.equal(resolveRateForDate(1, 2, "2026-12-01", history, 10), 65);
+  assert.equal(resolveRateForDate(1, 2, "2027-01-20", history, 10), 65);
 });
