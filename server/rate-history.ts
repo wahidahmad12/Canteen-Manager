@@ -114,6 +114,47 @@ export async function seedRateHistory(): Promise<void> {
       await insertIfMissing(client.id, item.itemId, Number(row.rate), `${row.year}-${String(row.month).padStart(2, "0")}-01`);
     }
   }
+
+  // One-time requested correction: PEC lunch and dinner are ₹80 from November 2026.
+  // The marker prevents a later server restart from overwriting future admin changes.
+  const migrationKey = "pec-lunch-dinner-80-from-2026-11";
+  await pool.execute(`
+    CREATE TABLE IF NOT EXISTS rate_history_data_migrations (
+      migration_key VARCHAR(120) PRIMARY KEY,
+      applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [markers]: any = await connection.query(
+      "SELECT migration_key FROM rate_history_data_migrations WHERE migration_key = ? FOR UPDATE",
+      [migrationKey],
+    );
+    if (!markers.length) {
+      const pec = catalog.find(client => client.key === "pec");
+      const lunch = pec?.items.find(item => item.field === "lunch");
+      const dinner = pec?.items.find(item => item.field === "dinner");
+      if (pec && lunch && dinner) {
+        await connection.execute(
+          `INSERT INTO client_item_rate_history (client_id, item_id, rate, effective_from)
+           VALUES (?, ?, 80, '2026-11-01'), (?, ?, 80, '2026-11-01')
+           ON DUPLICATE KEY UPDATE rate = VALUES(rate), created_at = CURRENT_TIMESTAMP`,
+          [pec.id, lunch.itemId, pec.id, dinner.itemId],
+        );
+        await connection.execute(
+          "INSERT INTO rate_history_data_migrations (migration_key) VALUES (?)",
+          [migrationKey],
+        );
+      }
+    }
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 export async function getRateForDate(clientId: number, itemId: number, date: string): Promise<number> {
