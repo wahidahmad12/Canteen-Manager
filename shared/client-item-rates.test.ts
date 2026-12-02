@@ -37,6 +37,17 @@ test("same-month replacement applies only from that month and preserves zero rat
   assert.equal(getRateForDate(1, 2, "2026-12-01", 1, history, 60), 0);
 });
 
+test("regular and guest breakfast have independent rates", () => {
+  const history: ClientItemRatePeriod[] = [
+    { clientId: 1, itemId: 1, effectiveFrom: "2000-01-01", rate: 35 },
+    { clientId: 1, itemId: 2, effectiveFrom: "2000-01-01", rate: 40 },
+    { clientId: 1, itemId: 2, effectiveFrom: "2026-12-01", rate: 45 },
+  ];
+  assert.equal(getRateForDate(1, 1, "2026-12-01", 1, history, 35), 35);
+  assert.equal(getRateForDate(1, 2, "2026-11-30", 1, history, 40), 40);
+  assert.equal(getRateForDate(1, 2, "2026-12-01", 1, history, 40), 45);
+});
+
 test("rejects malformed or duplicate history rather than producing a misleading rate", () => {
   const period = { clientId: 1, itemId: 2, effectiveFrom: "2026-12-01", rate: 65 };
   assert.throws(() => getRateForDate(1, 2, "2026-02-30", 1, [period], 60));
