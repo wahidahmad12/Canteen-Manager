@@ -1,5 +1,6 @@
 import { CiplaStatementPanel } from "./cipla-statement";
-import { CIPLA_MEAL_RATES, HUL_MEAL_RATES, PEC_DEFAULT_RATES, UBL_YEARLY_RATES, UNICHEM_MEAL_RATES } from "@/lib/client-summary-rates";
+import { PEC_DEFAULT_RATES, UBL_YEARLY_RATES } from "@/lib/client-summary-rates";
+import { DATE_ENTRY_RATE_DEFAULTS, DATE_ENTRY_RATE_FIELDS, type RateClient } from "@shared/date-entry-rates";
 import { useState, useRef, useEffect, useMemo, Fragment } from "react";
 import { DateEntryDashboard } from "./date-entry-dashboard";
 import { UblFormat3Tab } from "./ubl-format3";
@@ -13,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
-import { Plus, Trash2, Printer, Loader2, Save, AlertTriangle, CheckCircle2, FileDown, FileUp, RefreshCw, Pencil } from "lucide-react";
+import { Plus, Trash2, Printer, Loader2, Save, AlertTriangle, CheckCircle2, FileDown, FileUp, RefreshCw } from "lucide-react";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const WEEKDAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
@@ -79,7 +80,82 @@ type UblRow = {
   _dirty?: boolean;
 };
 
-const UBL_RATES = { breakfast: 20, lunch: 50, mutton: 149, tiffin: 25, dinner: 48, tea: 7, biscuit: 0.5, boiledEgg: 7, contractorBreakfast: 25 };
+function useDateEntryRates(client: RateClient, year: number) {
+  return useQuery<{ month: number; rates: Record<string, number> }[]>({
+    queryKey: ['/api/date-entry-rates', client, year],
+    queryFn: async () => {
+      const response = await fetch(`/api/date-entry-rates?client=${client}&year=${year}`, { credentials: 'include' });
+      if (!response.ok) throw new Error(`Failed to load ${client} rates`);
+      return response.json();
+    },
+  });
+}
+
+const RATE_CLIENT_LABELS: Record<RateClient, string> = {
+  ubl: "UBL",
+  unichem: "Unichem",
+  cipla: "Cipla",
+  hul: "HUL",
+  pec: "PEC Ventures Lunch/Dinner",
+};
+
+function isManagedRateClient(client: string): client is RateClient {
+  return Object.prototype.hasOwnProperty.call(DATE_ENTRY_RATE_DEFAULTS, client);
+}
+
+function DateEntryRateEditor({ client, month, year }: { client: RateClient; month: number; year: number }) {
+  const query = useDateEntryRates(client, year);
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [values, setValues] = useState<Record<string, string>>({});
+  const rates = query.data?.find(row => row.month === month)?.rates;
+  const now = new Date();
+  const isPastMonth = year < now.getFullYear() || (year === now.getFullYear() && month < now.getMonth() + 1);
+  useEffect(() => {
+    setValues(rates ? Object.fromEntries(Object.entries(rates).map(([key, value]) => [key, String(value)])) : {});
+  }, [rates]);
+  const save = async () => {
+    if (!rates) return;
+    const changes: Record<string, number> = {};
+    for (const [key, value] of Object.entries(values)) {
+      const number = Number(value);
+      if (!value.trim() || !Number.isFinite(number) || number < 0 || number >= 10000000 ||
+          Math.abs(number * 1000 - Math.round(number * 1000)) > 1e-7) {
+        toast({ title: 'Invalid rate', description: 'Enter a non-negative rate with at most three decimals.', variant: 'destructive' });
+        return;
+      }
+      if (number !== rates[key]) changes[key] = number;
+    }
+    if (!Object.keys(changes).length) return;
+    try {
+      const response = await fetch('/api/date-entry-rates', {
+        method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client, month, year, changes }),
+      });
+      if (!response.ok) throw new Error((await response.json()).message || 'Failed to save rates');
+      await qc.invalidateQueries({ queryKey: ['/api/date-entry-rates', client] });
+      toast({ title: 'Rates saved', description: 'Rates apply from the selected billing month forward.' });
+    } catch (error: any) {
+      toast({ title: 'Unable to save rates', description: error.message, variant: 'destructive' });
+    }
+  };
+  return <div className="rounded-lg border p-3 mb-4">
+    <div className="flex items-center justify-between mb-2">
+      <span className="text-sm font-medium">{RATE_CLIENT_LABELS[client]} rates from {MONTHS[month - 1]} {year}</span>
+      <Button size="sm" onClick={save} disabled={!rates || query.isLoading || isPastMonth}>Save rates</Button>
+    </div>
+    {query.isError && <p role="alert">Could not load rates.</p>}
+    {isPastMonth && <p className="text-xs text-muted-foreground mb-2">Past months are kept unchanged. Select the current or a future month to change rates.</p>}
+    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+      {DATE_ENTRY_RATE_FIELDS[client].map(item => <label key={item.field} className="text-xs">
+        {item.name}
+        <input type="number" min="0" step="0.001" value={values[item.field] ?? ''} disabled={!rates || query.isLoading || isPastMonth}
+          onChange={event => setValues(prev => ({ ...prev, [item.field]: event.target.value }))}
+          className="block w-full border rounded px-2 py-1 bg-background" />
+      </label>)}
+    </div>
+  </div>;
+}
 
 function ublRowDefaults(dateStr: string, month: number, year: number): UblRow {
   return {
@@ -91,6 +167,8 @@ function ublRowDefaults(dateStr: string, month: number, year: number): UblRow {
 
 function UblDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: number; loadKey?: number }) {
   const qc = useQueryClient();
+  const rateQuery = useDateEntryRates("ubl", year);
+  const UBL_RATES = rateQuery.data?.find(row => row.month === month)?.rates ?? DATE_ENTRY_RATE_DEFAULTS.ubl;
   const { toast } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
   const importRef1 = useRef<HTMLInputElement>(null);
@@ -435,7 +513,8 @@ function UblDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: nu
     </div>
   );
 
-  if (isLoading) return <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin"/></div>;
+  if (isLoading || rateQuery.isLoading) return <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin"/></div>;
+  if (rateQuery.isError || !rateQuery.data) return <div role="alert">Could not load UBL rates.</div>;
 
   return (
     <div>
@@ -4017,6 +4096,8 @@ function SpecialOrderTab({ month, year, apiPath, title, splitByCategory = false 
 function HulSnackSupplyTab({ month, year }: { month: number; year: number }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const rateQuery = useDateEntryRates("hul", year);
+  const supplyRates = rateQuery.data?.find(row => row.month === month)?.rates ?? DATE_ENTRY_RATE_DEFAULTS.hul;
   const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
   const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   const daysInMonth = new Date(year, month, 0).getDate();
@@ -4030,7 +4111,6 @@ function HulSnackSupplyTab({ month, year }: { month: number; year: number }) {
   const [saving, setSaving] = useState(false);
 
   const [sugarRate, setSugarRate] = useState('');
-  const FIXED_RATE = 5;
 
   const { data: snackData, isLoading } = useQuery<{ rows: any[]; sugarRate: number }>({
     queryKey: ['/api/hul-snack-supply', month, year],
@@ -4066,8 +4146,8 @@ function HulSnackSupplyTab({ month, year }: { month: number; year: number }) {
     setRows(prev => prev.map((r, i) => (i === idx ? { ...r, [f]: v } : r)));
   const tot = (f: keyof SnackRow) => rows.reduce((s, r) => s + (parseFloat(r[f]) || 0), 0);
   const sugarRateNum = parseFloat(sugarRate) || 0;
-  const chipsAmt = tot('chips') * FIXED_RATE;
-  const biscuitAmt = tot('biscuit') * FIXED_RATE;
+  const chipsAmt = tot('chips') * supplyRates.snackSupplyChips;
+  const biscuitAmt = tot('biscuit') * supplyRates.snackSupplyBiscuit;
   const sugarAmt = tot('sugar') * sugarRateNum;
   const grandAmt = chipsAmt + biscuitAmt + sugarAmt;
   const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -4124,7 +4204,7 @@ function HulSnackSupplyTab({ month, year }: { month: number; year: number }) {
         const sr = ws.addRow([label, '', a, b, c2]);
         sr.eachCell((c: any) => { c.font = { bold }; c.border = thin; c.alignment = { horizontal: 'center' }; });
       };
-      addSummary('Rate (₹)', FIXED_RATE, FIXED_RATE, sugarRateNum);
+      addSummary('Rate (₹)', supplyRates.snackSupplyChips, supplyRates.snackSupplyBiscuit, sugarRateNum);
       addSummary('Amount (₹)', chipsAmt, biscuitAmt, sugarAmt);
       addSummary('Grand Total (₹)', '', '', grandAmt, true);
       ws.columns = [{ width: 14 }, { width: 8 }, { width: 12 }, { width: 12 }, { width: 12 }];
@@ -4150,7 +4230,7 @@ function HulSnackSupplyTab({ month, year }: { month: number; year: number }) {
         <thead><tr style="background:#a9c8ee;"><th style="${cell}">Date</th><th style="${cell}">Days</th><th style="${cell}">Chips</th><th style="${cell}">Biscuit</th><th style="${cell}">Sugar</th></tr></thead>
         <tbody>${body}</tbody>
         <tfoot><tr style="font-weight:bold;"><td style="${cell}" colspan="2">Total</td><td style="${cell}">${tot('chips')}</td><td style="${cell}">${tot('biscuit')}</td><td style="${cell}">${tot('sugar')}</td></tr>
-          <tr><td style="${cell}" colspan="2">Rate (₹)</td><td style="${cell}">${FIXED_RATE}</td><td style="${cell}">${FIXED_RATE}</td><td style="${cell}">${sugarRateNum}</td></tr>
+          <tr><td style="${cell}" colspan="2">Rate (₹)</td><td style="${cell}">${supplyRates.snackSupplyChips}</td><td style="${cell}">${supplyRates.snackSupplyBiscuit}</td><td style="${cell}">${sugarRateNum}</td></tr>
           <tr><td style="${cell}" colspan="2">Amount (₹)</td><td style="${cell}">${money(chipsAmt)}</td><td style="${cell}">${money(biscuitAmt)}</td><td style="${cell}">${money(sugarAmt)}</td></tr>
           <tr style="font-weight:bold;"><td style="${cell}" colspan="4">Grand Total (₹)</td><td style="${cell}">${money(grandAmt)}</td></tr></tfoot>
       </table></body></html>`);
@@ -4350,8 +4430,8 @@ function HulSnackSupplyTab({ month, year }: { month: number; year: number }) {
               </tr>
               <tr className="bg-white">
                 <td colSpan={2} className="border border-slate-300 px-3 py-1 text-center">Rate (₹)</td>
-                <td className="border border-slate-300 px-2 py-1 text-center">{FIXED_RATE}</td>
-                <td className="border border-slate-300 px-2 py-1 text-center">{FIXED_RATE}</td>
+                <td className="border border-slate-300 px-2 py-1 text-center">{supplyRates.snackSupplyChips}</td>
+                <td className="border border-slate-300 px-2 py-1 text-center">{supplyRates.snackSupplyBiscuit}</td>
                 <td className="border border-slate-300 px-1 py-0.5">
                   <input type="number" min={0} step={0.01} className={inp} placeholder="Sugar rate"
                     value={sugarRate} onChange={e => setSugarRate(e.target.value)} data-testid="input-sugar-rate" />
@@ -4888,6 +4968,8 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
   const printRef = useRef<HTMLDivElement>(null);
   const [viewMode, setViewMode] = useState<'monthly' | 'yearly'>('monthly');
   const [summaryYear, setSummaryYear] = useState(year);
+  const rateQuery = useDateEntryRates("ubl", viewMode === 'yearly' ? summaryYear : year);
+  const rateForMonth = (m: number): Record<string, number> => rateQuery.data?.find(row => row.month === m)?.rates ?? DATE_ENTRY_RATE_DEFAULTS.ubl;
   const { label: billingLabel } = getBillingRange(month, year);
   const monthLabel = billingLabel;
   const yearLabel = String(summaryYear);
@@ -4927,7 +5009,7 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
     queryFn: () => fetch(`/api/ubl-lunch-entries/yearly-summary?year=${summaryYear}`, { credentials: 'include' }).then(r => r.json()),
   });
 
-  const isLoading = viewMode === 'monthly' ? (dateLoading || lunchLoading) : (yrDateLoading || yrLunchLoading);
+  const isLoading = rateQuery.isLoading || (viewMode === 'monthly' ? (dateLoading || lunchLoading) : (yrDateLoading || yrLunchLoading));
   const sumF = (arr: any[], f: string) => arr.reduce((s: number, r: any) => s + (r[f] || 0), 0);
 
   const thA: React.CSSProperties = { background:'#b45309', color:'#fff', border:'1px solid #333', padding:'4px 6px', textAlign:'center', fontWeight:'bold', fontSize:11 };
@@ -5062,6 +5144,8 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
     );
   };
 
+  if (rateQuery.isError) return <div role="alert">Could not load UBL rates.</div>;
+
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2 mb-4">
@@ -5192,17 +5276,13 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
 
             {/* UBL Monthly Rate Wise Summary */}
             {(() => {
-              const ublMthRates = [
-                { name:'Tea (All)',  rate:7,   qty: dateRows.reduce((s,r)=>s+(r.tea1||0)+(r.tea2||0)+(r.tea3||0)+(r.tea4||0)+(r.tea5||0)+(r.tea6||0),0) },
-                { name:'Biscuit',   rate:0.5, qty: dateRows.reduce((s,r)=>s+(r.biscuit1||0)+(r.biscuit2||0),0) },
-                { name:'Breakfast', rate:20,  qty: sumF(dateRows,'breakfast') },
-                { name:'Cont. Brkft',rate:25, qty: sumF(dateRows,'contractorBreakfast') },
-                { name:'Lunch',     rate:50,  qty: sumF(dateRows,'lunch') },
-                { name:'Mutton',    rate:149, qty: sumF(dateRows,'mutton') },
-                { name:'Tiffin',    rate:25,  qty: sumF(dateRows,'tiffin') },
-                { name:'Boiled Egg',rate:7,   qty: sumF(dateRows,'boiledEgg') },
-                { name:'Dinner',    rate:48,  qty: sumF(dateRows,'dinner') },
-              ];
+              const ublMthRates = UBL_YEARLY_RATES.map(item => ({
+                ...item, rate: rateForMonth(month)[item.field],
+                qty: item.field === 'tea'
+                  ? dateRows.reduce((s,r)=>s+(r.tea1||0)+(r.tea2||0)+(r.tea3||0)+(r.tea4||0)+(r.tea5||0)+(r.tea6||0),0)
+                  : item.field === 'biscuit' ? dateRows.reduce((s,r)=>s+(r.biscuit1||0)+(r.biscuit2||0),0)
+                  : sumF(dateRows, item.field),
+              }));
               const mthGrand = ublMthRates.reduce((s,r)=>s+r.qty*r.rate, 0);
               const fmt = (n: number) => n ? `₹${n.toLocaleString('en-IN')}` : '—';
               return (
@@ -5248,8 +5328,8 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
             {(() => {
               const fmt = (n: number) => n ? `₹${n.toLocaleString('en-IN')}` : '—';
               const ublYrRates = UBL_YEARLY_RATES;
-              const totals = ublYrRates.map(r => ({ ...r, qty: sumF(yrDate, r.field) }));
-              const grand = totals.reduce((s, r) => s + r.qty * r.rate, 0);
+              const itemAmount = (field: string) => yrDate.reduce((sum: number, row: any) =>
+                sum + Number(row[field] || 0) * rateForMonth(Number(row.month))[field], 0);
               return (
                 <div className="border rounded-lg overflow-hidden mb-4 mt-3">
                   <div className="px-3 py-1.5 text-sm font-bold text-center text-white" style={{ background:'#b45309' }}>
@@ -5261,7 +5341,7 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
                         <tr>
                           <th style={{ ...thA, textAlign:'left', paddingLeft:6, width:165, fontSize:10 }}>Billing Period</th>
                           {ublYrRates.map(r => (
-                            <th key={r.field} colSpan={2} style={{ ...thA, fontSize:10 }}>{r.name} (×₹{r.rate})</th>
+                            <th key={r.field} colSpan={2} style={{ ...thA, fontSize:10 }}>{r.name}</th>
                           ))}
                           <th style={{ background:'#374151', color:'#fff', border:'1px solid #333', padding:'3px 5px', textAlign:'center', fontWeight:'bold', fontSize:10 }}>Grand Total</th>
                         </tr>
@@ -5278,14 +5358,15 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
                         {MONTHS.map((_mName, mi) => {
                           const row = yrDate.find((r: any) => r.month === mi + 1);
                           const vals = ublYrRates.map(r => Number((row as any)?.[r.field] || 0));
-                          const rowGrand = ublYrRates.reduce((s, r, i) => s + vals[i] * r.rate, 0);
+                          const monthRates = rateForMonth(mi + 1);
+                          const rowGrand = ublYrRates.reduce((s, r, i) => s + vals[i] * monthRates[r.field], 0);
                           const bg = mi % 2 === 0 ? '#f9fafb' : '#fff';
                           return (
                             <tr key={mi} style={{ background: bg }}>
                               <td style={{ border:'1px solid #ddd', padding:'2px 5px', fontWeight:500, textAlign:'left', fontSize:10 }}>{getBillingRowLabel(mi + 1)}</td>
                               {ublYrRates.map((r, i) => [
                                 <td key={r.field+'q'} style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10 }}>{vals[i] || ''}</td>,
-                                <td key={r.field+'a'} style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10 }}>{vals[i] ? (vals[i] * r.rate).toLocaleString('en-IN') : ''}</td>,
+                                <td key={r.field+'a'} style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10 }}>{vals[i] ? (vals[i] * monthRates[r.field]).toLocaleString('en-IN') : ''}</td>,
                               ])}
                               <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10, fontWeight:'bold', background:'#eff6ff' }}>{rowGrand ? fmt(rowGrand) : '—'}</td>
                             </tr>
@@ -5293,13 +5374,13 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
                         })}
                         {(() => {
                           const qtys = ublYrRates.map(r => sumF(yrDate, r.field));
-                          const grandTot = ublYrRates.reduce((s, r, i) => s + qtys[i] * r.rate, 0);
+                          const grandTot = ublYrRates.reduce((s, r) => s + itemAmount(r.field), 0);
                           return (
                             <tr>
                               <td style={tdTot}>Grand Total</td>
                               {ublYrRates.map((r, i) => [
                                 <td key={r.field+'q'} style={tdTot}>{qtys[i] || '—'}</td>,
-                                <td key={r.field+'a'} style={tdTot}>{qtys[i] ? `₹${(qtys[i] * r.rate).toLocaleString('en-IN')}` : '—'}</td>,
+                                <td key={r.field+'a'} style={tdTot}>{qtys[i] ? `₹${itemAmount(r.field).toLocaleString('en-IN')}` : '—'}</td>,
                               ])}
                               <td style={{ ...tdTot, background:'#bfdbfe' }}>{grandTot ? fmt(grandTot) : '—'}</td>
                             </tr>
@@ -5326,6 +5407,8 @@ function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
   const printRef = useRef<HTMLDivElement>(null);
   const [viewMode, setViewMode] = useState<'monthly' | 'yearly'>('monthly');
   const [summaryYear, setSummaryYear] = useState(year);
+  const rateQuery = useDateEntryRates("cipla", viewMode === 'yearly' ? summaryYear : year);
+  const rateForMonth = (m: number) => rateQuery.data?.find(row => row.month === m)?.rates ?? DATE_ENTRY_RATE_DEFAULTS.cipla;
   const { label: billingLabelC } = getBillingRange(month, year);
   const monthLabel = billingLabelC;
   const yearLabel = String(summaryYear);
@@ -5364,7 +5447,7 @@ function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
     },
   });
 
-  const isLoading = viewMode === 'monthly' ? ciplaLoading || invoiceTotalsLoading : yrLoading || invoiceTotalsLoading;
+  const isLoading = rateQuery.isLoading || (viewMode === 'monthly' ? ciplaLoading || invoiceTotalsLoading : yrLoading || invoiceTotalsLoading);
   const sumF = (arr: any[], f: string) => arr.reduce((s: number, r: any) => s + (r[f] || 0), 0);
   const ciplaInvoiceTotal = Number(ciplaInvoiceTotals.find(r => r.month === month)?.invoiceTotal || 0);
   const getInvoiceTotalForPeriod = (m: number) => Number(ciplaInvoiceTotals.find(r => r.month === m)?.invoiceTotal || 0);
@@ -5409,9 +5492,9 @@ function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
           dr.eachCell((c: any) => { c.border=thin; c.alignment={horizontal:'center'}; });
         });
         const mealAmount =
-          (sumF(ciplaRows, 'breakfastCoopen') + sumF(ciplaRows, 'breakfastCoin') + sumF(ciplaRows, 'breakfastSign') + sumF(ciplaRows, 'breakfastMachine')) * 23 +
-          (sumF(ciplaRows, 'lunchCoopen') + sumF(ciplaRows, 'lunchCoin') + sumF(ciplaRows, 'lunchSign') + sumF(ciplaRows, 'lunchMachine')) * 58 +
-          (sumF(ciplaRows, 'dinnerCoopen') + sumF(ciplaRows, 'dinnerCoin') + sumF(ciplaRows, 'dinnerSign') + sumF(ciplaRows, 'dinnerMachine')) * 58;
+          (sumF(ciplaRows, 'breakfastCoopen') + sumF(ciplaRows, 'breakfastCoin') + sumF(ciplaRows, 'breakfastSign') + sumF(ciplaRows, 'breakfastMachine')) * rateForMonth(month).breakfast +
+          (sumF(ciplaRows, 'lunchCoopen') + sumF(ciplaRows, 'lunchCoin') + sumF(ciplaRows, 'lunchSign') + sumF(ciplaRows, 'lunchMachine')) * rateForMonth(month).lunch +
+          (sumF(ciplaRows, 'dinnerCoopen') + sumF(ciplaRows, 'dinnerCoin') + sumF(ciplaRows, 'dinnerSign') + sumF(ciplaRows, 'dinnerMachine')) * rateForMonth(month).dinner;
         ws.addRow([]);
         const amountHeader = ws.addRow(['Billing Period', 'Date Entry Total', `Non-GST Invoice Total Bill (${getCiplaInvoiceMonthLabel(month, year)})`, 'Grand Total']);
         amountHeader.eachCell((c: any) => { c.font=wFont; c.fill=mkFill('FF4338CA'); c.border=thin; c.alignment={horizontal:'center'}; });
@@ -5423,12 +5506,16 @@ function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
         ws.columns=[22,12,12,12,20,16,16].map((w: number)=>({width:w}));
         MONTHS.forEach((_mName, mi) => {
           const row = yrCipla.find((r: any) => r.month === mi + 1);
-          const mealTotal = (row?.breakfast||0)*CIPLA_MEAL_RATES.breakfast+(row?.lunch||0)*CIPLA_MEAL_RATES.lunch+(row?.dinner||0)*CIPLA_MEAL_RATES.dinner;
+          const rates = rateForMonth(mi + 1);
+          const mealTotal = (row?.breakfast||0)*rates.breakfast+(row?.lunch||0)*rates.lunch+(row?.dinner||0)*rates.dinner;
           const invoiceTotal = getInvoiceTotalForPeriod(mi + 1);
           const dr = ws.addRow([getCiplaBillingRowLabel(mi + 1), row?.breakfast||'', row?.lunch||'', row?.dinner||'', mealTotal||'', invoiceTotal||'', mealTotal+invoiceTotal||'']);
           dr.eachCell((c: any) => { c.border=thin; c.alignment={horizontal:'center'}; });
         });
-        const mealGrand = sumF(yrCipla,'breakfast')*CIPLA_MEAL_RATES.breakfast+sumF(yrCipla,'lunch')*CIPLA_MEAL_RATES.lunch+sumF(yrCipla,'dinner')*CIPLA_MEAL_RATES.dinner;
+        const mealGrand = yrCipla.reduce((total, row) => {
+          const rates = rateForMonth(row.month);
+          return total + (row.breakfast || 0) * rates.breakfast + (row.lunch || 0) * rates.lunch + (row.dinner || 0) * rates.dinner;
+        }, 0);
         const invoiceGrand = ciplaInvoiceTotals.reduce((total, row) => total + Number(row.invoiceTotal || 0), 0);
         const totRow = ws.addRow(['Grand Total', sumF(yrCipla,'breakfast')||'', sumF(yrCipla,'lunch')||'', sumF(yrCipla,'dinner')||'', mealGrand, invoiceGrand, mealGrand+invoiceGrand]);
         totRow.eachCell((c: any) => { c.font={bold:true}; c.fill=mkFill('FFE8F0FE'); c.border=thin; c.alignment={horizontal:'center'}; });
@@ -5517,10 +5604,11 @@ function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
             </div>
             {/* Cipla Monthly Rate Wise Summary */}
             {(() => {
+              const rates = rateForMonth(month);
               const cipRates = [
-                { key:'bf', name:'Breakfast', rate:23, qty: sumF(ciplaRows,'breakfastCoopen')+sumF(ciplaRows,'breakfastCoin')+sumF(ciplaRows,'breakfastSign')+sumF(ciplaRows,'breakfastMachine') },
-                { key:'lu', name:'Lunch', rate:58, qty: sumF(ciplaRows,'lunchCoopen')+sumF(ciplaRows,'lunchCoin')+sumF(ciplaRows,'lunchSign')+sumF(ciplaRows,'lunchMachine') },
-                { key:'di', name:'Dinner', rate:58, qty: sumF(ciplaRows,'dinnerCoopen')+sumF(ciplaRows,'dinnerCoin')+sumF(ciplaRows,'dinnerSign')+sumF(ciplaRows,'dinnerMachine') },
+                { key:'breakfast', name:'Breakfast', rate:rates.breakfast, qty: sumF(ciplaRows,'breakfastCoopen')+sumF(ciplaRows,'breakfastCoin')+sumF(ciplaRows,'breakfastSign')+sumF(ciplaRows,'breakfastMachine') },
+                { key:'lunch', name:'Lunch', rate:rates.lunch, qty: sumF(ciplaRows,'lunchCoopen')+sumF(ciplaRows,'lunchCoin')+sumF(ciplaRows,'lunchSign')+sumF(ciplaRows,'lunchMachine') },
+                { key:'dinner', name:'Dinner', rate:rates.dinner, qty: sumF(ciplaRows,'dinnerCoopen')+sumF(ciplaRows,'dinnerCoin')+sumF(ciplaRows,'dinnerSign')+sumF(ciplaRows,'dinnerMachine') },
               ];
               const cipGrand = cipRates.reduce((s, r) => s + r.qty * r.rate, 0);
               const fmt = (n: number) => n ? `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—';
@@ -5613,9 +5701,9 @@ function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
             {(() => {
               const fmt = (n: number) => n ? `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—';
               const cipRates = [
-                { field:'breakfast', name:'Breakfast', rate:23 },
-                { field:'lunch', name:'Lunch', rate:58 },
-                { field:'dinner', name:'Dinner', rate:58 },
+                { field:'breakfast', name:'Breakfast' },
+                { field:'lunch', name:'Lunch' },
+                { field:'dinner', name:'Dinner' },
               ];
               return (
                 <div className="border rounded-lg overflow-hidden mb-4 mt-3">
@@ -5627,9 +5715,9 @@ function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
                       <thead>
                         <tr>
                           <th style={{ ...thI, textAlign:'left', paddingLeft:6, width:165, fontSize:10 }}>Billing Period</th>
-                          <th colSpan={2} style={{ ...thI, fontSize:10 }}>Breakfast (×₹23)</th>
-                          <th colSpan={2} style={{ ...thI, fontSize:10 }}>Lunch (×₹58)</th>
-                          <th colSpan={2} style={{ ...thI, fontSize:10 }}>Dinner (×₹58)</th>
+                          <th colSpan={2} style={{ ...thI, fontSize:10 }}>Breakfast (rate by month)</th>
+                          <th colSpan={2} style={{ ...thI, fontSize:10 }}>Lunch (rate by month)</th>
+                          <th colSpan={2} style={{ ...thI, fontSize:10 }}>Dinner (rate by month)</th>
                           <th style={{ background:'#374151', color:'#fff', border:'1px solid #333', padding:'3px 5px', textAlign:'center', fontWeight:'bold', fontSize:10 }}>Meal Data Entry Total</th>
                           <th style={{ ...thI, background:'#7c3aed', fontSize:10 }}>Non-GST Invoice Total Bill</th>
                           <th style={{ background:'#1e3a8a', color:'#fff', border:'1px solid #333', padding:'3px 5px', textAlign:'center', fontWeight:'bold', fontSize:10 }}>Grand Total</th>
@@ -5646,7 +5734,8 @@ function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
                         {MONTHS.map((_mName, mi) => {
                           const row = yrCipla.find(r => r.month === mi + 1);
                           const bf = row?.breakfast||0, lu = row?.lunch||0, di = row?.dinner||0;
-                          const mealTotal = bf*23+lu*58+di*58;
+                          const rates = rateForMonth(mi + 1);
+                          const mealTotal = bf*rates.breakfast+lu*rates.lunch+di*rates.dinner;
                           const invoiceTotal = getInvoiceTotalForPeriod(mi + 1);
                           const grand = mealTotal + invoiceTotal;
                           const bg = mi%2===0 ? '#f9fafb' : '#fff';
@@ -5654,11 +5743,11 @@ function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
                             <tr key={mi} style={{ background: bg }}>
                               <td style={{ border:'1px solid #ddd', padding:'2px 5px', fontWeight:500, textAlign:'left', fontSize:10 }}>{getCiplaBillingRowLabel(mi+1)}</td>
                               <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10 }}>{bf||''}</td>
-                              <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10 }}>{bf ? (bf*23).toLocaleString('en-IN') : ''}</td>
+                              <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10 }}>{bf ? (bf*rates.breakfast).toLocaleString('en-IN') : ''}</td>
                               <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10 }}>{lu||''}</td>
-                              <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10 }}>{lu ? (lu*58).toLocaleString('en-IN') : ''}</td>
+                              <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10 }}>{lu ? (lu*rates.lunch).toLocaleString('en-IN') : ''}</td>
                               <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10 }}>{di||''}</td>
-                              <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10 }}>{di ? (di*58).toLocaleString('en-IN') : ''}</td>
+                              <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10 }}>{di ? (di*rates.dinner).toLocaleString('en-IN') : ''}</td>
                               <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10, fontWeight:'bold', background:'#eff6ff' }}>{mealTotal ? fmt(mealTotal) : '—'}</td>
                               <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10, background:'#f5f3ff' }}>{invoiceTotal ? fmt(invoiceTotal) : '—'}</td>
                               <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10, fontWeight:'bold', background:'#e0e7ff' }}>{grand ? fmt(grand) : '—'}</td>
@@ -5667,15 +5756,18 @@ function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
                         })}
                         {(() => {
                           const totBf = sumF(yrCipla,'breakfast'), totLu = sumF(yrCipla,'lunch'), totDi = sumF(yrCipla,'dinner');
-                          const mealGrand = totBf*23+totLu*58+totDi*58;
+                          const mealGrand = yrCipla.reduce((total, row) => {
+                            const rates = rateForMonth(row.month);
+                            return total + (row.breakfast || 0) * rates.breakfast + (row.lunch || 0) * rates.lunch + (row.dinner || 0) * rates.dinner;
+                          }, 0);
                           const invoiceGrand = ciplaInvoiceTotals.reduce((total, row) => total + Number(row.invoiceTotal || 0), 0);
                           const grand = mealGrand + invoiceGrand;
                           return (
                             <tr>
                               <td style={tdTot}>Grand Total</td>
-                              <td style={tdTot}>{totBf||'—'}</td><td style={tdTot}>{totBf ? `₹${(totBf*23).toLocaleString('en-IN')}` : '—'}</td>
-                              <td style={tdTot}>{totLu||'—'}</td><td style={tdTot}>{totLu ? `₹${(totLu*58).toLocaleString('en-IN')}` : '—'}</td>
-                              <td style={tdTot}>{totDi||'—'}</td><td style={tdTot}>{totDi ? `₹${(totDi*58).toLocaleString('en-IN')}` : '—'}</td>
+                              <td style={tdTot}>{totBf||'—'}</td><td style={tdTot}>{totBf ? `₹${yrCipla.reduce((sum, row) => sum + (row.breakfast || 0) * rateForMonth(row.month).breakfast, 0).toLocaleString('en-IN')}` : '—'}</td>
+                              <td style={tdTot}>{totLu||'—'}</td><td style={tdTot}>{totLu ? `₹${yrCipla.reduce((sum, row) => sum + (row.lunch || 0) * rateForMonth(row.month).lunch, 0).toLocaleString('en-IN')}` : '—'}</td>
+                              <td style={tdTot}>{totDi||'—'}</td><td style={tdTot}>{totDi ? `₹${yrCipla.reduce((sum, row) => sum + (row.dinner || 0) * rateForMonth(row.month).dinner, 0).toLocaleString('en-IN')}` : '—'}</td>
                               <td style={{ ...tdTot, background:'#bfdbfe' }}>{mealGrand ? fmt(mealGrand) : '—'}</td>
                               <td style={{ ...tdTot, background:'#ede9fe' }}>{invoiceGrand ? fmt(invoiceGrand) : '—'}</td>
                               <td style={{ ...tdTot, background:'#bfdbfe' }}>{grand ? fmt(grand) : '—'}</td>
@@ -5703,6 +5795,8 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
   const printRef = useRef<HTMLDivElement>(null);
   const [viewMode, setViewMode] = useState<'monthly' | 'yearly'>('monthly');
   const [summaryYear, setSummaryYear] = useState(year);
+  const rateQuery = useDateEntryRates("unichem", viewMode === 'yearly' ? summaryYear : year);
+  const rateForMonth = (m: number) => rateQuery.data?.find(row => row.month === m)?.rates ?? DATE_ENTRY_RATE_DEFAULTS.unichem;
   const monthLabel = `${MONTHS[month - 1]} ${year}`;
   const yearLabel = String(summaryYear);
 
@@ -5736,7 +5830,7 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
     queryFn: () => fetch(`/api/unichem-lunch-entries/yearly-summary?year=${summaryYear}`, { credentials: 'include' }).then(r => r.json()),
   });
   const monthlyLoading = sMainL || sUnit2L || sCoeL || lMainL || lUnit2L || lCoeL || dMainL || dUnit2L || dCoeL;
-  const isLoading = viewMode === 'monthly' ? monthlyLoading : (yrSnacksLoading || yrLunchLoading);
+  const isLoading = rateQuery.isLoading || (viewMode === 'monthly' ? monthlyLoading : (yrSnacksLoading || yrLunchLoading));
   const sumF = (arr: any[], f: string) => arr.reduce((s: number, r: any) => s + (r[f] || 0), 0);
 
   // Build aggregated daily rows for snacks (all locations combined by date)
@@ -5950,13 +6044,14 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
             </div>
             {/* Unichem Monthly Rate Wise Summary */}
             {(() => {
+              const rates = rateForMonth(month);
               const uniRates = [
-                { name:'Breakfast', rate:15, qty: aggSnackByDate.reduce((s,r)=>s+r.breakfast,0) },
-                { name:'Evening Snacks', rate:15, qty: aggSnackByDate.reduce((s,r)=>s+r.eveningSnacks,0) },
-                { name:'Night Snacks', rate:15, qty: aggSnackByDate.reduce((s,r)=>s+r.nightSnacks,0) },
-                { name:'Sunday Extra', rate:10, qty: aggSnackByDate.reduce((s,r)=>s+r.sundayExtraSnacks,0) },
-                { name:'Lunch', rate:58, qty: aggSnackByDate.reduce((s,r)=>s+r.lunch,0) },
-                { name:'Dinner', rate:58, qty: aggSnackByDate.reduce((s,r)=>s+r.dinner,0) },
+                { name:'Breakfast', rate:rates.breakfast, qty: aggSnackByDate.reduce((s,r)=>s+r.breakfast,0) },
+                { name:'Evening Snacks', rate:rates.evening, qty: aggSnackByDate.reduce((s,r)=>s+r.eveningSnacks,0) },
+                { name:'Night Snacks', rate:rates.night, qty: aggSnackByDate.reduce((s,r)=>s+r.nightSnacks,0) },
+                { name:'Sunday Extra', rate:rates.sunday, qty: aggSnackByDate.reduce((s,r)=>s+r.sundayExtraSnacks,0) },
+                { name:'Lunch', rate:rates.lunch, qty: aggSnackByDate.reduce((s,r)=>s+r.lunch,0) },
+                { name:'Dinner', rate:rates.dinner, qty: aggSnackByDate.reduce((s,r)=>s+r.dinner,0) },
               ];
               const uniGrand = uniRates.reduce((s, r) => s + r.qty * r.rate, 0);
               const fmt = (n: number) => n ? `₹${n.toLocaleString('en-IN')}` : '—';
@@ -6001,6 +6096,10 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
             const fmt = (n: number) => n ? `₹${n.toLocaleString('en-IN')}` : '—';
             const sumS = (f: string) => yrSnacks.reduce((s: number, r: any) => s + (r[f]||0), 0);
             const sumL = (f: string) => yrLunchData.reduce((s: number, r: any) => s + (r[f]||0), 0);
+            const sumAmount = (field: string, rateField: string, rows: any[]) => rows.reduce((total: number, row: any) =>
+              total + Number(row[field] || 0) * rateForMonth(row.month)[rateField], 0);
+            const sumLunchAmount = (field: string) => yrLunchData.reduce((total: number, row: any) =>
+              total + Number(row[field] || 0) * rateForMonth(row.month)[field], 0);
             return (
               <div className="border rounded-lg overflow-hidden mb-4 mt-1">
                 <div className="px-3 py-1.5 text-sm font-bold text-center text-white" style={{ background:'#0f766e' }}>
@@ -6011,12 +6110,12 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
                     <thead>
                       <tr>
                         <th style={{ ...thT, textAlign:'left', paddingLeft:6, width:90, fontSize:10 }}>Month</th>
-                        <th colSpan={2} style={{ ...thT, fontSize:10 }}>Breakfast (×₹15)</th>
-                        <th colSpan={2} style={{ ...thT, fontSize:10 }}>Ev. Snacks (×₹15)</th>
-                        <th colSpan={2} style={{ ...thT, fontSize:10 }}>Night Snacks (×₹15)</th>
-                        <th colSpan={2} style={{ ...thT, fontSize:10 }}>Sun. Extra (×₹10)</th>
-                        <th colSpan={2} style={{ ...thB, fontSize:10 }}>Lunch (×₹58)</th>
-                        <th colSpan={2} style={{ ...thB, fontSize:10 }}>Dinner (×₹58)</th>
+                        <th colSpan={2} style={{ ...thT, fontSize:10 }}>Breakfast (Qty/Amt)</th>
+                        <th colSpan={2} style={{ ...thT, fontSize:10 }}>Ev. Snacks (Qty/Amt)</th>
+                        <th colSpan={2} style={{ ...thT, fontSize:10 }}>Night Snacks (Qty/Amt)</th>
+                        <th colSpan={2} style={{ ...thT, fontSize:10 }}>Sun. Extra (Qty/Amt)</th>
+                        <th colSpan={2} style={{ ...thB, fontSize:10 }}>Lunch (Qty/Amt)</th>
+                        <th colSpan={2} style={{ ...thB, fontSize:10 }}>Dinner (Qty/Amt)</th>
                         <th style={{ background:'#374151', color:'#fff', border:'1px solid #333', padding:'3px 5px', textAlign:'center', fontWeight:'bold', fontSize:10 }}>Grand Total</th>
                       </tr>
                       <tr>
@@ -6032,19 +6131,20 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
                         const bf=s?.breakfast||0, es=s?.eveningSnacks||0, ns=s?.nightSnacks||0;
                         const se = s?.sundayExtraSnacks || 0;
                         const lu=l?.lunch||0, di=l?.dinner||0;
-                        const grand = bf*UNICHEM_MEAL_RATES.breakfast+es*UNICHEM_MEAL_RATES.evening+ns*UNICHEM_MEAL_RATES.night+se*UNICHEM_MEAL_RATES.sunday+lu*UNICHEM_MEAL_RATES.lunch+di*UNICHEM_MEAL_RATES.dinner;
+                        const rates = rateForMonth(mi + 1);
+                        const grand = bf*rates.breakfast+es*rates.evening+ns*rates.night+se*rates.sunday+lu*rates.lunch+di*rates.dinner;
                         const bg = mi%2===0 ? '#f9fafb' : '#fff';
                         const c = (n:number) => n||'';
                         const a = (n:number,r:number) => n ? (n*r).toLocaleString('en-IN') : '';
                         return (
                           <tr key={mi} style={{ background: bg }}>
                             <td style={{ border:'1px solid #ddd', padding:'2px 5px', fontWeight:500, textAlign:'left', fontSize:10 }}>{mName}</td>
-                            <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10 }}>{c(bf)}</td><td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10 }}>{a(bf,15)}</td>
-                            <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10 }}>{c(es)}</td><td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10 }}>{a(es,15)}</td>
-                            <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10 }}>{c(ns)}</td><td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10 }}>{a(ns,15)}</td>
-                            <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10, background:'#fef9c3' }}>{c(se)}</td><td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10, background:'#fef9c3' }}>{a(se,10)}</td>
-                            <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10, background:'#eff6ff' }}>{c(lu)}</td><td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10, background:'#eff6ff' }}>{a(lu,58)}</td>
-                            <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10, background:'#f8fafc' }}>{c(di)}</td><td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10, background:'#f8fafc' }}>{a(di,58)}</td>
+                            <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10 }}>{c(bf)}</td><td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10 }}>{a(bf,rates.breakfast)}</td>
+                            <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10 }}>{c(es)}</td><td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10 }}>{a(es,rates.evening)}</td>
+                            <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10 }}>{c(ns)}</td><td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10 }}>{a(ns,rates.night)}</td>
+                            <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10, background:'#fef9c3' }}>{c(se)}</td><td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10, background:'#fef9c3' }}>{a(se,rates.sunday)}</td>
+                            <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10, background:'#eff6ff' }}>{c(lu)}</td><td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10, background:'#eff6ff' }}>{a(lu,rates.lunch)}</td>
+                            <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10, background:'#f8fafc' }}>{c(di)}</td><td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10, background:'#f8fafc' }}>{a(di,rates.dinner)}</td>
                             <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10, fontWeight:'bold', background:'#f0fdf4' }}>{grand ? fmt(grand) : '—'}</td>
                           </tr>
                         );
@@ -6053,16 +6153,25 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
                         const bf=sumS('breakfast'), es=sumS('eveningSnacks'), ns=sumS('nightSnacks');
                         const se = sumS('sundayExtraSnacks');
                         const lu=sumL('lunch'), di=sumL('dinner');
-                        const grand = bf*UNICHEM_MEAL_RATES.breakfast+es*UNICHEM_MEAL_RATES.evening+ns*UNICHEM_MEAL_RATES.night+se*UNICHEM_MEAL_RATES.sunday+lu*UNICHEM_MEAL_RATES.lunch+di*UNICHEM_MEAL_RATES.dinner;
+                        const grand = MONTHS.reduce((total, _name, index) => {
+                          const monthNumber = index + 1;
+                          const snack = yrSnacks.find((entry: any) => entry.month === monthNumber);
+                          const lunch = yrLunchData.find((entry: any) => entry.month === monthNumber);
+                          const rates = rateForMonth(monthNumber);
+                          return total + Number(snack?.breakfast || 0) * rates.breakfast +
+                            Number(snack?.eveningSnacks || 0) * rates.evening + Number(snack?.nightSnacks || 0) * rates.night +
+                            Number(snack?.sundayExtraSnacks || 0) * rates.sunday +
+                            Number(lunch?.lunch || 0) * rates.lunch + Number(lunch?.dinner || 0) * rates.dinner;
+                        }, 0);
                         return (
                           <tr>
                             <td style={tdTot}>Grand Total</td>
-                            <td style={tdTot}>{bf||'—'}</td><td style={tdTot}>{bf?`₹${(bf*15).toLocaleString('en-IN')}`:'—'}</td>
-                            <td style={tdTot}>{es||'—'}</td><td style={tdTot}>{es?`₹${(es*15).toLocaleString('en-IN')}`:'—'}</td>
-                            <td style={tdTot}>{ns||'—'}</td><td style={tdTot}>{ns?`₹${(ns*15).toLocaleString('en-IN')}`:'—'}</td>
-                            <td style={tdTot}>{se||'—'}</td><td style={tdTot}>{se?`₹${(se*10).toLocaleString('en-IN')}`:'—'}</td>
-                            <td style={{ ...tdTot, background:'#bfdbfe' }}>{lu||'—'}</td><td style={{ ...tdTot, background:'#bfdbfe' }}>{lu?`₹${(lu*58).toLocaleString('en-IN')}`:'—'}</td>
-                            <td style={{ ...tdTot, background:'#e2e8f0' }}>{di||'—'}</td><td style={{ ...tdTot, background:'#e2e8f0' }}>{di?`₹${(di*58).toLocaleString('en-IN')}`:'—'}</td>
+                            <td style={tdTot}>{bf||'—'}</td><td style={tdTot}>{fmt(sumAmount('breakfast', 'breakfast', yrSnacks))}</td>
+                            <td style={tdTot}>{es||'—'}</td><td style={tdTot}>{fmt(sumAmount('eveningSnacks', 'evening', yrSnacks))}</td>
+                            <td style={tdTot}>{ns||'—'}</td><td style={tdTot}>{fmt(sumAmount('nightSnacks', 'night', yrSnacks))}</td>
+                            <td style={tdTot}>{se||'—'}</td><td style={tdTot}>{fmt(sumAmount('sundayExtraSnacks', 'sunday', yrSnacks))}</td>
+                            <td style={{ ...tdTot, background:'#bfdbfe' }}>{lu||'—'}</td><td style={{ ...tdTot, background:'#bfdbfe' }}>{fmt(sumLunchAmount('lunch'))}</td>
+                            <td style={{ ...tdTot, background:'#e2e8f0' }}>{di||'—'}</td><td style={{ ...tdTot, background:'#e2e8f0' }}>{fmt(sumLunchAmount('dinner'))}</td>
                             <td style={{ ...tdTot, background:'#bbf7d0' }}>{grand ? fmt(grand) : '—'}</td>
                           </tr>
                         );
@@ -6090,6 +6199,8 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
   const printRef = useRef<HTMLDivElement>(null);
   const [viewMode, setViewMode] = useState<'monthly' | 'yearly'>('monthly');
   const [summaryYear, setSummaryYear] = useState(year);
+  const rateQuery = useDateEntryRates("hul", viewMode === 'yearly' ? summaryYear : year);
+  const rateForMonth = (m: number) => rateQuery.data?.find(row => row.month === m)?.rates ?? DATE_ENTRY_RATE_DEFAULTS.hul;
   const [selectedMonths, setSelectedMonths] = useState<Set<number>>(new Set(Array.from({length:12},(_,i)=>i+1)));
   const toggleMonth = (m: number) => setSelectedMonths(prev => { const s = new Set(prev); s.has(m) ? s.delete(m) : s.add(m); return s; });
   const allMonthsSelected = selectedMonths.size === 12;
@@ -6222,9 +6333,9 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
     },
   });
 
-  const isLoading = viewMode === 'monthly'
+  const isLoading = rateQuery.isLoading || (viewMode === 'monthly'
     ? (kpfLoading || tecLoading || execLoading || specialLoading || tecSpecialLoading || kpfSugarLoading)
-    : (yrKpfLoading || yrTecLoading || yrExecLoading || yrSpecialLoading || yrTecSpecialLoading || yrKpfSugarLoading);
+    : (yrKpfLoading || yrTecLoading || yrExecLoading || yrSpecialLoading || yrTecSpecialLoading || yrKpfSugarLoading));
 
   const sum = (arr: any[], field: string) => arr.reduce((s, r) => s + (r[field] || 0), 0);
   const kpfT = { breakfast: sum(kpfRows,'breakfast'), lunch: sum(kpfRows,'lunch'), eveningSnacks: sum(kpfRows,'eveningSnacks'), nightSnacks: sum(kpfRows,'nightSnacks'), guestBreakfast: sum(kpfRows,'guestBreakfast'), guestLunch: sum(kpfRows,'guestLunch'), guestEveningSnacks: sum(kpfRows,'guestEveningSnacks'), guestNightSnacks: sum(kpfRows,'guestNightSnacks') };
@@ -6242,23 +6353,23 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
   const tdTot: React.CSSProperties = { background:'#e8f0fe', border:'1px solid #333', padding:'3px 6px', textAlign:'center', fontWeight:'bold', fontSize:10 };
 
   const MEAL_RATES = [
-    { key: 'breakfast', name: 'Breakfast', rate: 35 },
-    { key: 'lunch', name: 'Lunch', rate: 50 },
-    { key: 'eveningSnacks', name: 'Evening Snacks', rate: 30 },
-    { key: 'nightSnacks', name: 'Night Snacks', rate: 17 },
+    { key: 'breakfast', name: 'Breakfast', rate: rateForMonth(month).breakfast },
+    { key: 'lunch', name: 'Lunch', rate: rateForMonth(month).lunch },
+    { key: 'eveningSnacks', name: 'Evening Snacks', rate: rateForMonth(month).eveningSnacks },
+    { key: 'nightSnacks', name: 'Night Snacks', rate: rateForMonth(month).nightSnacks },
   ];
   const GUEST_RATES = [
-    { key: 'guestBreakfast', name: 'Breakfast', rate: 40 },
-    { key: 'guestLunch', name: 'Lunch', rate: 70 },
-    { key: 'guestEveningSnacks', name: 'Evening Snacks', rate: 40 },
-    { key: 'guestNightSnacks', name: 'Night Snacks', rate: 27 },
+    { key: 'guestBreakfast', name: 'Breakfast', rate: rateForMonth(month).guestBreakfast },
+    { key: 'guestLunch', name: 'Lunch', rate: rateForMonth(month).guestLunch },
+    { key: 'guestEveningSnacks', name: 'Evening Snacks', rate: rateForMonth(month).guestEveningSnacks },
+    { key: 'guestNightSnacks', name: 'Night Snacks', rate: rateForMonth(month).guestNightSnacks },
   ];
   const EXEC_RATES = [
-    { key: 'snacks', name: 'Snacks Per Day', rate: 25 },
-    { key: 'biscuit', name: 'Biscuit', rate: 10 },
-    { key: 'chips', name: 'Chips', rate: 10 },
-    { key: 'coldDrinkWater', name: 'Cold Drink & Water', rate: 10 },
-    { key: 'shiftOfficerBreakfast', name: 'Shift Officer Breakfast', rate: 40 },
+    { key: 'snacks', name: 'Snacks Per Day', rate: rateForMonth(month).snacks },
+    { key: 'biscuit', name: 'Biscuit', rate: rateForMonth(month).biscuit },
+    { key: 'chips', name: 'Chips', rate: rateForMonth(month).chips },
+    { key: 'coldDrinkWater', name: 'Cold Drink & Water', rate: rateForMonth(month).coldDrinkWater },
+    { key: 'shiftOfficerBreakfast', name: 'Shift Officer Breakfast', rate: rateForMonth(month).shiftOfficerBreakfast },
   ];
 
   const fmtINR = (n: number) => n ? `₹${n.toLocaleString('en-IN')}` : '—';
@@ -6355,7 +6466,8 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
             const r=filtData.find(x=>x.month===m);
             const bf=r?.breakfast||0,ln=r?.lunch||0,es=r?.eveningSnacks||0,ns=r?.nightSnacks||0;
             const gbf=r?.guestBreakfast||0,gln=r?.guestLunch||0,ges=r?.guestEveningSnacks||0,gns=r?.guestNightSnacks||0;
-            const mSub=bf*HUL_MEAL_RATES.breakfast+ln*HUL_MEAL_RATES.lunch+es*HUL_MEAL_RATES.evening+ns*HUL_MEAL_RATES.night,gSub=gbf*HUL_MEAL_RATES.guestBreakfast+gln*HUL_MEAL_RATES.guestLunch+ges*HUL_MEAL_RATES.guestEvening+gns*HUL_MEAL_RATES.guestNight;
+            const rates = rateForMonth(m);
+            const mSub=bf*rates.breakfast+ln*rates.lunch+es*rates.eveningSnacks+ns*rates.nightSnacks,gSub=gbf*rates.guestBreakfast+gln*rates.guestLunch+ges*rates.guestEveningSnacks+gns*rates.guestNightSnacks;
             const dr=ws.addRow([MONTHS[m-1],bf||'',ln||'',es||'',ns||'',mSub||'',gbf||'',gln||'',ges||'',gns||'',gSub||'',(mSub+gSub)||'']);
             dr.eachCell((c:any)=>{c.border=thin;c.alignment={horizontal:'center'};});
           });
@@ -6363,7 +6475,16 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
           const tes=filtData.reduce((s,r)=>s+(r.eveningSnacks||0),0),tns=filtData.reduce((s,r)=>s+(r.nightSnacks||0),0);
           const tgbf=filtData.reduce((s,r)=>s+(r.guestBreakfast||0),0),tgln=filtData.reduce((s,r)=>s+(r.guestLunch||0),0);
           const tges=filtData.reduce((s,r)=>s+(r.guestEveningSnacks||0),0),tgns=filtData.reduce((s,r)=>s+(r.guestNightSnacks||0),0);
-          const tmSub=tbf*HUL_MEAL_RATES.breakfast+tln*HUL_MEAL_RATES.lunch+tes*HUL_MEAL_RATES.evening+tns*HUL_MEAL_RATES.night,tgSub=tgbf*HUL_MEAL_RATES.guestBreakfast+tgln*HUL_MEAL_RATES.guestLunch+tges*HUL_MEAL_RATES.guestEvening+tgns*HUL_MEAL_RATES.guestNight;
+          const tmSub=filtData.reduce((total, row) => {
+            const rates = rateForMonth(row.month);
+            return total + (row.breakfast || 0) * rates.breakfast + (row.lunch || 0) * rates.lunch +
+              (row.eveningSnacks || 0) * rates.eveningSnacks + (row.nightSnacks || 0) * rates.nightSnacks;
+          }, 0);
+          const tgSub=filtData.reduce((total, row) => {
+            const rates = rateForMonth(row.month);
+            return total + (row.guestBreakfast || 0) * rates.guestBreakfast + (row.guestLunch || 0) * rates.guestLunch +
+              (row.guestEveningSnacks || 0) * rates.guestEveningSnacks + (row.guestNightSnacks || 0) * rates.guestNightSnacks;
+          }, 0);
           const tot=ws.addRow(['GRAND TOTAL',tbf||'',tln||'',tes||'',tns||'',tmSub||'',tgbf||'',tgln||'',tges||'',tgns||'',tgSub||'',(tmSub+tgSub)||'']);
           tot.eachCell((c:any)=>{c.font={bold:true};c.fill=mkFill('FFFFF2CC');c.border=thin;c.alignment={horizontal:'center'};});
         };
@@ -6377,15 +6498,20 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
           visMths.forEach(m=>{
             const r=filtData.find(x=>x.month===m);
             const sn=r?.snacks||0,bi=r?.biscuit||0,ch=r?.chips||0,cw=r?.coldDrinkWater||0,sob=r?.shiftOfficerBreakfast||0;
-            const grand=sn*25+bi*10+ch*10+cw*10+sob*40;
-            const dr=ws.addRow([MONTHS[m-1],sn||'',sn?sn*25:'',bi||'',bi?bi*10:'',ch||'',ch?ch*10:'',cw||'',cw?cw*10:'',sob||'',sob?sob*40:'',grand||'']);
+            const rates = rateForMonth(m);
+            const grand=sn*rates.snacks+bi*rates.biscuit+ch*rates.chips+cw*rates.coldDrinkWater+sob*rates.shiftOfficerBreakfast;
+            const dr=ws.addRow([MONTHS[m-1],sn||'',sn?sn*rates.snacks:'',bi||'',bi?bi*rates.biscuit:'',ch||'',ch?ch*rates.chips:'',cw||'',cw?cw*rates.coldDrinkWater:'',sob||'',sob?sob*rates.shiftOfficerBreakfast:'',grand||'']);
             dr.eachCell((c:any)=>{c.border=thin;c.alignment={horizontal:'center'};});
           });
           const tsn=filtData.reduce((s,r)=>s+(r.snacks||0),0),tbi=filtData.reduce((s,r)=>s+(r.biscuit||0),0);
           const tch=filtData.reduce((s,r)=>s+(r.chips||0),0),tcw=filtData.reduce((s,r)=>s+(r.coldDrinkWater||0),0);
           const tsob=filtData.reduce((s,r)=>s+(r.shiftOfficerBreakfast||0),0);
-          const tg=tsn*25+tbi*10+tch*10+tcw*10+tsob*40;
-          const tot=ws.addRow(['GRAND TOTAL',tsn||'',tsn?tsn*25:'',tbi||'',tbi?tbi*10:'',tch||'',tch?tch*10:'',tcw||'',tcw?tcw*10:'',tsob||'',tsob?tsob*40:'',tg||'']);
+          const execAmount = (key: keyof YearlyExecRow) => filtData.reduce((total, row) =>
+            total + Number(row[key] || 0) * rateForMonth(row.month)[key], 0);
+          const snAmt=execAmount('snacks'), biAmt=execAmount('biscuit'), chAmt=execAmount('chips');
+          const cwAmt=execAmount('coldDrinkWater'), sobAmt=execAmount('shiftOfficerBreakfast');
+          const tg=snAmt+biAmt+chAmt+cwAmt+sobAmt;
+          const tot=ws.addRow(['GRAND TOTAL',tsn||'',snAmt||'',tbi||'',biAmt||'',tch||'',chAmt||'',tcw||'',cwAmt||'',tsob||'',sobAmt||'',tg||'']);
           tot.eachCell((c:any)=>{c.font={bold:true};c.fill=mkFill('FFFFF2CC');c.border=thin;c.alignment={horizontal:'center'};});
         };
 
@@ -6434,16 +6560,17 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
           const exc=filtExecEx.find(r=>r.month===m);
           const kbf=kpf?.breakfast||0,kln=kpf?.lunch||0,kes=kpf?.eveningSnacks||0,kns=kpf?.nightSnacks||0;
           const kgbf=kpf?.guestBreakfast||0,kgln=kpf?.guestLunch||0,kges=kpf?.guestEveningSnacks||0,kgns=kpf?.guestNightSnacks||0;
-          const kMeal=kbf*35+kln*50+kes*30+kns*17, kGuest=kgbf*40+kgln*70+kges*40+kgns*27;
+          const rates = rateForMonth(m);
+          const kMeal=kbf*rates.breakfast+kln*rates.lunch+kes*rates.eveningSnacks+kns*rates.nightSnacks, kGuest=kgbf*rates.guestBreakfast+kgln*rates.guestLunch+kges*rates.guestEveningSnacks+kgns*rates.guestNightSnacks;
           const tbf=tec?.breakfast||0,tln=tec?.lunch||0,tes=tec?.eveningSnacks||0,tns=tec?.nightSnacks||0;
           const tgbf=tec?.guestBreakfast||0,tgln=tec?.guestLunch||0,tges=tec?.guestEveningSnacks||0,tgns=tec?.guestNightSnacks||0;
-          const tMeal=tbf*35+tln*50+tes*30+tns*17, tGuest=tgbf*40+tgln*70+tges*40+tgns*27;
+          const tMeal=tbf*rates.breakfast+tln*rates.lunch+tes*rates.eveningSnacks+tns*rates.nightSnacks, tGuest=tgbf*rates.guestBreakfast+tgln*rates.guestLunch+tges*rates.guestEveningSnacks+tgns*rates.guestNightSnacks;
           const esn=exc?.snacks||0,ebi=exc?.biscuit||0,ech=exc?.chips||0,ecw=exc?.coldDrinkWater||0,esob=exc?.shiftOfficerBreakfast||0;
-          const eTotal=esn*25+ebi*10+ech*10+ecw*10+esob*40;
+          const eTotal=esn*rates.snacks+ebi*rates.biscuit+ech*rates.chips+ecw*rates.coldDrinkWater+esob*rates.shiftOfficerBreakfast;
           const specialTotal=filtSpecialEx.filter(r=>Number(r.month)===m).reduce((s,r)=>s+Number(r.total||0),0);
           const tecSpecialTotal=yrTecSpecialOrders.filter(r=>Number(r.month)===m && selectedMonths.has(Number(r.month))).reduce((s,r)=>s+Number(r.total||0),0);
           const snackSupply=filtSnackSupplyEx.find(r=>Number(r.month)===m);
-          const snackSupplyTotal=Number(snackSupply?.chips||0)*5+Number(snackSupply?.biscuit||0)*5+Number(snackSupply?.sugar||0)*Number(snackSupply?.sugarRate||0);
+          const snackSupplyTotal=Number(snackSupply?.chips||0)*rates.snackSupplyChips+Number(snackSupply?.biscuit||0)*rates.snackSupplyBiscuit+Number(snackSupply?.sugar||0)*Number(snackSupply?.sugarRate||0);
           const kpfSugarTotal=yrKpfSugar.filter(r=>Number(r.month)===m && selectedMonths.has(Number(r.month))).reduce((s,r)=>s+Number(r.total||0),0);
           const grand=kMeal+kGuest+tMeal+tGuest+eTotal+specialTotal+tecSpecialTotal+snackSupplyTotal+kpfSugarTotal;
           gKpfMeal+=kMeal; gKpfGuest+=kGuest; gTecMeal+=tMeal; gTecGuest+=tGuest; gExec+=eTotal; gSpecial+=specialTotal; gTecSpecial+=tecSpecialTotal; gSnackSupply+=snackSupplyTotal; gKpfSugar+=kpfSugarTotal;
@@ -6675,16 +6802,17 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
           const kpf = yrKpf.find(r => Number(r.month) === m);
           const tec = yrTec.find(r => Number(r.month) === m);
           const exec = yrExec.find(r => Number(r.month) === m);
+          const rates = rateForMonth(m);
           const mealAmount = (r?: YearlyMealRow) =>
-            Number(r?.breakfast || 0) * 35 + Number(r?.lunch || 0) * 50 +
-            Number(r?.eveningSnacks || 0) * 30 + Number(r?.nightSnacks || 0) * 17 +
-            Number(r?.guestBreakfast || 0) * 40 + Number(r?.guestLunch || 0) * 70 +
-            Number(r?.guestEveningSnacks || 0) * 40 + Number(r?.guestNightSnacks || 0) * 27;
+            Number(r?.breakfast || 0) * rates.breakfast + Number(r?.lunch || 0) * rates.lunch +
+            Number(r?.eveningSnacks || 0) * rates.eveningSnacks + Number(r?.nightSnacks || 0) * rates.nightSnacks +
+            Number(r?.guestBreakfast || 0) * rates.guestBreakfast + Number(r?.guestLunch || 0) * rates.guestLunch +
+            Number(r?.guestEveningSnacks || 0) * rates.guestEveningSnacks + Number(r?.guestNightSnacks || 0) * rates.guestNightSnacks;
           const kpfAmount = mealAmount(kpf);
           const tecAmount = mealAmount(tec);
-          const execAmount = Number(exec?.snacks || 0) * 25 + Number(exec?.biscuit || 0) * 10 +
-            Number(exec?.chips || 0) * 10 + Number(exec?.coldDrinkWater || 0) * 10;
-          const shiftOfficerAmount = Number(exec?.shiftOfficerBreakfast || 0) * 40;
+          const execAmount = Number(exec?.snacks || 0) * rates.snacks + Number(exec?.biscuit || 0) * rates.biscuit +
+            Number(exec?.chips || 0) * rates.chips + Number(exec?.coldDrinkWater || 0) * rates.coldDrinkWater;
+          const shiftOfficerAmount = Number(exec?.shiftOfficerBreakfast || 0) * rates.shiftOfficerBreakfast;
           const hulSpecialAmount = yrSpecialOrders
             .filter(r => Number(r.month) === m)
             .reduce((s, r) => s + Number(r.total || 0), 0);
@@ -6695,8 +6823,8 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
             .filter(r => Number(r.month) === m)
             .reduce((s, r) => s + Number(r.total || 0), 0);
           const snackSupply = yrSnackSupply.find(r => Number(r.month) === m);
-          const snackSupplyAmount = Number(snackSupply?.chips || 0) * 5 +
-            Number(snackSupply?.biscuit || 0) * 5 +
+          const snackSupplyAmount = Number(snackSupply?.chips || 0) * rates.snackSupplyChips +
+            Number(snackSupply?.biscuit || 0) * rates.snackSupplyBiscuit +
             Number(snackSupply?.sugar || 0) * Number(snackSupply?.sugarRate || 0);
           return {
             month: m,
@@ -6781,7 +6909,7 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
                       <th style={thG}>KPF (₹)</th>
                       <th style={thB}>TEC (₹)</th>
                       <th style={thBr}>KPF Exec Snacks (₹)</th>
-                      <th style={thBr}>Shift Officer Bfast ×₹40 (₹)</th>
+                      <th style={thBr}>Shift Officer Bfast (₹)</th>
                       <th style={thPurple}>HUL Special Order (₹)</th>
                       <th style={thB}>TEC Special Order (₹)</th>
                       <th style={{ ...thPurple, background:'#0f766e' }}>TEC Snacks/Sugar Supply (₹)</th>
@@ -6846,9 +6974,15 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
                 const gln = filtData.reduce((s:number,r:any)=>s+(r.guestLunch||0),0);
                 const ges = filtData.reduce((s:number,r:any)=>s+(r.guestEveningSnacks||0),0);
                 const gns = filtData.reduce((s:number,r:any)=>s+(r.guestNightSnacks||0),0);
-                const mealSub = bf*35+ln*50+es*30+ns*17;
-                const guestSub = gbf*40+gln*70+ges*40+gns*27;
-                return { bf,ln,es,ns,gbf,gln,ges,gns,mealSub,guestSub };
+                const amount = (field: string) => filtData.reduce((total: number, row: any) =>
+                  total + Number(row[field] || 0) * rateForMonth(row.month)[field], 0);
+                const mealSub = amount('breakfast')+amount('lunch')+amount('eveningSnacks')+amount('nightSnacks');
+                const guestSub = amount('guestBreakfast')+amount('guestLunch')+amount('guestEveningSnacks')+amount('guestNightSnacks');
+                return {
+                  bf,ln,es,ns,gbf,gln,ges,gns,mealSub,guestSub,
+                  bfAmt:amount('breakfast'), lnAmt:amount('lunch'), esAmt:amount('eveningSnacks'), nsAmt:amount('nightSnacks'),
+                  gbfAmt:amount('guestBreakfast'), glnAmt:amount('guestLunch'), gesAmt:amount('guestEveningSnacks'), gnsAmt:amount('guestNightSnacks'),
+                };
               })();
               return (
                 <div key={label} className="border rounded-lg overflow-hidden mb-4">
@@ -6860,15 +6994,15 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
                       <thead>
                         <tr>
                           <th style={{ ...hStyle, textAlign:'left', paddingLeft:6, width:80, fontSize:10, padding:'3px 5px' }}>Month</th>
-                          <th colSpan={2} style={thH()}>Breakfast (×₹35)</th>
-                          <th colSpan={2} style={thH()}>Lunch (×₹50)</th>
-                          <th colSpan={2} style={thH()}>Eve.Snk (×₹30)</th>
-                          <th colSpan={2} style={thH()}>Night.Snk (×₹17)</th>
+                          <th colSpan={2} style={thH()}>Breakfast (rate by month)</th>
+                          <th colSpan={2} style={thH()}>Lunch (rate by month)</th>
+                          <th colSpan={2} style={thH()}>Eve.Snk (rate by month)</th>
+                          <th colSpan={2} style={thH()}>Night.Snk (rate by month)</th>
                           <th style={thH({ background:'#14532d' })}>Meal Sub</th>
-                          <th colSpan={2} style={{ ...thB, fontSize:10, padding:'3px 5px' }}>G.Brkfst (×₹40)</th>
-                          <th colSpan={2} style={{ ...thB, fontSize:10, padding:'3px 5px' }}>G.Lunch (×₹70)</th>
-                          <th colSpan={2} style={{ ...thB, fontSize:10, padding:'3px 5px' }}>G.Eve (×₹40)</th>
-                          <th colSpan={2} style={{ ...thB, fontSize:10, padding:'3px 5px' }}>G.Night (×₹27)</th>
+                          <th colSpan={2} style={{ ...thB, fontSize:10, padding:'3px 5px' }}>G.Brkfst (rate by month)</th>
+                          <th colSpan={2} style={{ ...thB, fontSize:10, padding:'3px 5px' }}>G.Lunch (rate by month)</th>
+                          <th colSpan={2} style={{ ...thB, fontSize:10, padding:'3px 5px' }}>G.Eve (rate by month)</th>
+                          <th colSpan={2} style={{ ...thB, fontSize:10, padding:'3px 5px' }}>G.Night (rate by month)</th>
                           <th style={{ ...thB, background:'#1e3a8a', fontSize:10, padding:'3px 5px' }}>Guest Sub</th>
                           <th style={{ background:'#374151', color:'#fff', border:'1px solid #333', padding:'3px 5px', textAlign:'center', fontWeight:'bold', fontSize:10 }}>Grand Total</th>
                         </tr>
@@ -6887,8 +7021,9 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
                           const row = data.find((r:any) => r.month === m);
                           const bf = row?.breakfast||0, ln = row?.lunch||0, es = row?.eveningSnacks||0, ns = row?.nightSnacks||0;
                           const gbf = row?.guestBreakfast||0, gln = row?.guestLunch||0, ges = row?.guestEveningSnacks||0, gns = row?.guestNightSnacks||0;
-                          const mealSub = bf*35+ln*50+es*30+ns*17;
-                          const guestSub = gbf*40+gln*70+ges*40+gns*27;
+                          const rates = rateForMonth(m);
+                          const mealSub = bf*rates.breakfast+ln*rates.lunch+es*rates.eveningSnacks+ns*rates.nightSnacks;
+                          const guestSub = gbf*rates.guestBreakfast+gln*rates.guestLunch+ges*rates.guestEveningSnacks+gns*rates.guestNightSnacks;
                           const bg = idx%2===0 ? '#f9fafb' : '#fff';
                           const fmt = (n: number) => n ? n.toLocaleString('en-IN') : '';
                           if (!row) return (
@@ -6900,15 +7035,15 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
                           return (
                             <tr key={m} style={{ background: bg }}>
                               <td style={{ border:'1px solid #ddd', padding:'2px 5px', fontWeight:500, textAlign:'left', fontSize:10 }}>{mName}</td>
-                              <td style={tdC}>{bf||''}</td><td style={tdR}>{fmt(bf*35)}</td>
-                              <td style={tdC}>{ln||''}</td><td style={tdR}>{fmt(ln*50)}</td>
-                              <td style={tdC}>{es||''}</td><td style={tdR}>{fmt(es*30)}</td>
-                              <td style={tdC}>{ns||''}</td><td style={tdR}>{fmt(ns*17)}</td>
+                              <td style={tdC}>{bf||''}</td><td style={tdR}>{fmt(bf*rates.breakfast)}</td>
+                              <td style={tdC}>{ln||''}</td><td style={tdR}>{fmt(ln*rates.lunch)}</td>
+                              <td style={tdC}>{es||''}</td><td style={tdR}>{fmt(es*rates.eveningSnacks)}</td>
+                              <td style={tdC}>{ns||''}</td><td style={tdR}>{fmt(ns*rates.nightSnacks)}</td>
                               <td style={{ ...tdR, background:'#f0fdf4', fontWeight:'bold' }}>{fmt(mealSub)}</td>
-                              <td style={tdC}>{gbf||''}</td><td style={tdR}>{fmt(gbf*40)}</td>
-                              <td style={tdC}>{gln||''}</td><td style={tdR}>{fmt(gln*70)}</td>
-                              <td style={tdC}>{ges||''}</td><td style={tdR}>{fmt(ges*40)}</td>
-                              <td style={tdC}>{gns||''}</td><td style={tdR}>{fmt(gns*27)}</td>
+                              <td style={tdC}>{gbf||''}</td><td style={tdR}>{fmt(gbf*rates.guestBreakfast)}</td>
+                              <td style={tdC}>{gln||''}</td><td style={tdR}>{fmt(gln*rates.guestLunch)}</td>
+                              <td style={tdC}>{ges||''}</td><td style={tdR}>{fmt(ges*rates.guestEveningSnacks)}</td>
+                              <td style={tdC}>{gns||''}</td><td style={tdR}>{fmt(gns*rates.guestNightSnacks)}</td>
                               <td style={{ ...tdR, background:'#eff6ff', fontWeight:'bold' }}>{fmt(guestSub)}</td>
                               <td style={{ ...tdR, background:'#f0fdf4', fontWeight:'bold' }}>{fmt(mealSub+guestSub)}</td>
                             </tr>
@@ -6916,15 +7051,15 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
                         })}
                         <tr>
                           <td style={tdTot}>Grand Total</td>
-                          <td style={tdTot}>{grandTotRow.bf||'—'}</td><td style={{ ...tdTot }}>{grandTotRow.bf ? grandTotRow.bf*35 > 0 ? grandTotRow.bf*35 : '' : '—'}</td>
-                          <td style={tdTot}>{grandTotRow.ln||'—'}</td><td style={tdTot}>{grandTotRow.ln ? grandTotRow.ln*50 : '—'}</td>
-                          <td style={tdTot}>{grandTotRow.es||'—'}</td><td style={tdTot}>{grandTotRow.es ? grandTotRow.es*30 : '—'}</td>
-                          <td style={tdTot}>{grandTotRow.ns||'—'}</td><td style={tdTot}>{grandTotRow.ns ? grandTotRow.ns*17 : '—'}</td>
+                          <td style={tdTot}>{grandTotRow.bf||'—'}</td><td style={tdTot}>{grandTotRow.bfAmt ? `₹${grandTotRow.bfAmt.toLocaleString('en-IN')}` : '—'}</td>
+                          <td style={tdTot}>{grandTotRow.ln||'—'}</td><td style={tdTot}>{grandTotRow.lnAmt ? `₹${grandTotRow.lnAmt.toLocaleString('en-IN')}` : '—'}</td>
+                          <td style={tdTot}>{grandTotRow.es||'—'}</td><td style={tdTot}>{grandTotRow.esAmt ? `₹${grandTotRow.esAmt.toLocaleString('en-IN')}` : '—'}</td>
+                          <td style={tdTot}>{grandTotRow.ns||'—'}</td><td style={tdTot}>{grandTotRow.nsAmt ? `₹${grandTotRow.nsAmt.toLocaleString('en-IN')}` : '—'}</td>
                           <td style={{ ...tdTot, background:'#bbf7d0' }}>{grandTotRow.mealSub ? `₹${grandTotRow.mealSub.toLocaleString('en-IN')}` : '—'}</td>
-                          <td style={tdTot}>{grandTotRow.gbf||'—'}</td><td style={tdTot}>{grandTotRow.gbf ? grandTotRow.gbf*40 : '—'}</td>
-                          <td style={tdTot}>{grandTotRow.gln||'—'}</td><td style={tdTot}>{grandTotRow.gln ? grandTotRow.gln*70 : '—'}</td>
-                          <td style={tdTot}>{grandTotRow.ges||'—'}</td><td style={tdTot}>{grandTotRow.ges ? grandTotRow.ges*40 : '—'}</td>
-                          <td style={tdTot}>{grandTotRow.gns||'—'}</td><td style={tdTot}>{grandTotRow.gns ? grandTotRow.gns*27 : '—'}</td>
+                          <td style={tdTot}>{grandTotRow.gbf||'—'}</td><td style={tdTot}>{grandTotRow.gbfAmt ? `₹${grandTotRow.gbfAmt.toLocaleString('en-IN')}` : '—'}</td>
+                          <td style={tdTot}>{grandTotRow.gln||'—'}</td><td style={tdTot}>{grandTotRow.glnAmt ? `₹${grandTotRow.glnAmt.toLocaleString('en-IN')}` : '—'}</td>
+                          <td style={tdTot}>{grandTotRow.ges||'—'}</td><td style={tdTot}>{grandTotRow.gesAmt ? `₹${grandTotRow.gesAmt.toLocaleString('en-IN')}` : '—'}</td>
+                          <td style={tdTot}>{grandTotRow.gns||'—'}</td><td style={tdTot}>{grandTotRow.gnsAmt ? `₹${grandTotRow.gnsAmt.toLocaleString('en-IN')}` : '—'}</td>
                           <td style={{ ...tdTot, background:'#bfdbfe' }}>{grandTotRow.guestSub ? `₹${grandTotRow.guestSub.toLocaleString('en-IN')}` : '—'}</td>
                           <td style={{ ...tdTot, background:'#bbf7d0' }}>{(grandTotRow.mealSub+grandTotRow.guestSub) ? `₹${(grandTotRow.mealSub+grandTotRow.guestSub).toLocaleString('en-IN')}` : '—'}</td>
                         </tr>
@@ -6945,11 +7080,11 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
                   <thead>
                     <tr>
                       <th style={{ ...thBr, textAlign:'left', paddingLeft:6, width:80, fontSize:10, padding:'3px 5px' }}>Month</th>
-                      <th colSpan={2} style={{ ...thBr, fontSize:10, padding:'3px 5px' }}>Snacks (×₹25)</th>
-                      <th colSpan={2} style={{ ...thBr, fontSize:10, padding:'3px 5px' }}>Biscuit (×₹10)</th>
-                      <th colSpan={2} style={{ ...thBr, fontSize:10, padding:'3px 5px' }}>Chips (×₹10)</th>
-                      <th colSpan={2} style={{ ...thBr, fontSize:10, padding:'3px 5px' }}>Cold Drink & Water (×₹10)</th>
-                      <th colSpan={2} style={{ ...thBr, fontSize:10, padding:'3px 5px', background:'#92400e', color:'#fff' }}>Shift Officer Bfast (×₹40)</th>
+                      <th colSpan={2} style={{ ...thBr, fontSize:10, padding:'3px 5px' }}>Snacks (rate by month)</th>
+                      <th colSpan={2} style={{ ...thBr, fontSize:10, padding:'3px 5px' }}>Biscuit (rate by month)</th>
+                      <th colSpan={2} style={{ ...thBr, fontSize:10, padding:'3px 5px' }}>Chips (rate by month)</th>
+                      <th colSpan={2} style={{ ...thBr, fontSize:10, padding:'3px 5px' }}>Cold Drink & Water (rate by month)</th>
+                      <th colSpan={2} style={{ ...thBr, fontSize:10, padding:'3px 5px', background:'#92400e', color:'#fff' }}>Shift Officer Bfast (rate by month)</th>
                       <th style={{ background:'#374151', color:'#fff', border:'1px solid #333', padding:'3px 5px', textAlign:'center', fontWeight:'bold', fontSize:10 }}>Grand Total</th>
                     </tr>
                     <tr>
@@ -6963,7 +7098,8 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
                       const mName = MONTHS[m-1];
                       const row = yrExec.find(r => r.month === m);
                       const sn = row?.snacks||0, bi = row?.biscuit||0, ch = row?.chips||0, cw = row?.coldDrinkWater||0, sob = row?.shiftOfficerBreakfast||0;
-                      const grand = sn*25+bi*10+ch*10+cw*10+sob*40;
+                      const rates = rateForMonth(m);
+                      const grand = sn*rates.snacks+bi*rates.biscuit+ch*rates.chips+cw*rates.coldDrinkWater+sob*rates.shiftOfficerBreakfast;
                       const bg = idx%2===0 ? '#f9fafb' : '#fff';
                       const fmt = (n: number) => n ? n.toLocaleString('en-IN') : '';
                       if (!row) return (
@@ -6975,11 +7111,11 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
                       return (
                         <tr key={m} style={{ background: bg }}>
                           <td style={{ border:'1px solid #ddd', padding:'2px 5px', fontWeight:500, textAlign:'left', fontSize:10 }}>{mName}</td>
-                          <td style={tdC}>{sn||''}</td><td style={tdR}>{fmt(sn*25)}</td>
-                          <td style={tdC}>{bi||''}</td><td style={tdR}>{fmt(bi*10)}</td>
-                          <td style={tdC}>{ch||''}</td><td style={tdR}>{fmt(ch*10)}</td>
-                          <td style={tdC}>{cw||''}</td><td style={tdR}>{fmt(cw*10)}</td>
-                          <td style={tdC}>{sob||''}</td><td style={tdR}>{fmt(sob*40)}</td>
+                          <td style={tdC}>{sn||''}</td><td style={tdR}>{fmt(sn*rates.snacks)}</td>
+                          <td style={tdC}>{bi||''}</td><td style={tdR}>{fmt(bi*rates.biscuit)}</td>
+                          <td style={tdC}>{ch||''}</td><td style={tdR}>{fmt(ch*rates.chips)}</td>
+                          <td style={tdC}>{cw||''}</td><td style={tdR}>{fmt(cw*rates.coldDrinkWater)}</td>
+                          <td style={tdC}>{sob||''}</td><td style={tdR}>{fmt(sob*rates.shiftOfficerBreakfast)}</td>
                           <td style={{ ...tdR, background:'#fff7ed', fontWeight:'bold' }}>{fmt(grand)}</td>
                         </tr>
                       );
@@ -6990,15 +7126,19 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
                       const totCh = filtExec.reduce((s,r)=>s+(r.chips||0),0);
                       const totCw = filtExec.reduce((s,r)=>s+(r.coldDrinkWater||0),0);
                       const totSob = filtExec.reduce((s,r)=>s+(r.shiftOfficerBreakfast||0),0);
-                      const grand = totSn*25+totBi*10+totCh*10+totCw*10+totSob*40;
+                      const amount = (field: keyof YearlyExecRow) => filtExec.reduce((total, row) =>
+                        total + Number(row[field] || 0) * rateForMonth(row.month)[field], 0);
+                      const snAmt=amount('snacks'), biAmt=amount('biscuit'), chAmt=amount('chips');
+                      const cwAmt=amount('coldDrinkWater'), sobAmt=amount('shiftOfficerBreakfast');
+                      const grand = snAmt+biAmt+chAmt+cwAmt+sobAmt;
                       return (
                         <tr>
                           <td style={tdTot}>Grand Total</td>
-                          <td style={tdTot}>{totSn||'—'}</td><td style={tdTot}>{totSn ? `₹${(totSn*25).toLocaleString('en-IN')}` : '—'}</td>
-                          <td style={tdTot}>{totBi||'—'}</td><td style={tdTot}>{totBi ? `₹${(totBi*10).toLocaleString('en-IN')}` : '—'}</td>
-                          <td style={tdTot}>{totCh||'—'}</td><td style={tdTot}>{totCh ? `₹${(totCh*10).toLocaleString('en-IN')}` : '—'}</td>
-                          <td style={tdTot}>{totCw||'—'}</td><td style={tdTot}>{totCw ? `₹${(totCw*10).toLocaleString('en-IN')}` : '—'}</td>
-                          <td style={tdTot}>{totSob||'—'}</td><td style={tdTot}>{totSob ? `₹${(totSob*40).toLocaleString('en-IN')}` : '—'}</td>
+                          <td style={tdTot}>{totSn||'—'}</td><td style={tdTot}>{snAmt ? `₹${snAmt.toLocaleString('en-IN')}` : '—'}</td>
+                          <td style={tdTot}>{totBi||'—'}</td><td style={tdTot}>{biAmt ? `₹${biAmt.toLocaleString('en-IN')}` : '—'}</td>
+                          <td style={tdTot}>{totCh||'—'}</td><td style={tdTot}>{chAmt ? `₹${chAmt.toLocaleString('en-IN')}` : '—'}</td>
+                          <td style={tdTot}>{totCw||'—'}</td><td style={tdTot}>{cwAmt ? `₹${cwAmt.toLocaleString('en-IN')}` : '—'}</td>
+                          <td style={tdTot}>{totSob||'—'}</td><td style={tdTot}>{sobAmt ? `₹${sobAmt.toLocaleString('en-IN')}` : '—'}</td>
                           <td style={{ ...tdTot, background:'#fed7aa' }}>{grand ? `₹${grand.toLocaleString('en-IN')}` : '—'}</td>
                         </tr>
                       );
@@ -7774,15 +7914,17 @@ function PecVenturesTab({ month, year, loadKey = 0 }: { month: number; year: num
 
   // Effective item rates for this month. A month is "locked" once it has its own saved
   // snapshot — locked months (and previously-saved data) never change when rates are updated later.
-  const { data: ratesData } = useQuery<{ rate: any; default: any }>({
+  const { data: ratesData, isLoading: ratesLoading, isError: ratesError } = useQuery<{ rate: any; default: any }>({
     queryKey: ['/api/pec-ventures-rates', month, year],
-    queryFn: () => fetch(`/api/pec-ventures-rates?month=${month}&year=${year}`, { credentials: 'include' }).then(r => r.json()),
+    queryFn: async () => {
+      const res = await fetch(`/api/pec-ventures-rates?month=${month}&year=${year}`, { credentials: 'include' });
+      if (!res.ok) throw new Error('Failed to load PEC rates');
+      return res.json();
+    },
   });
   const [rates, setRates] = useState<PecRateMap>({ ...PEC_RATES });
   const ratesLocked = !!ratesData?.rate;
-  // Admin override: when true, the locked rate inputs become editable so an admin can correct
-  // the saved rates for this month. Reset whenever the loaded month/rates change.
-  const [editRatesUnlocked, setEditRatesUnlocked] = useState(false);
+  const [savingRates, setSavingRates] = useState(false);
 
   // Custom (user-added) expense items, stored in their own DB tables
   type PecCustomItem = { id: number; name: string; unit: string; rate: number; active: boolean };
@@ -7864,11 +8006,28 @@ function PecVenturesTab({ month, year, loadKey = 0 }: { month: number; year: num
     if (!ratesData) return;
     const src = ratesData.rate ?? ratesData.default;
     setRates(src ? pecRowToRateMap(src) : { ...PEC_RATES });
-    setEditRatesUnlocked(false);
   }, [ratesData, month, year, loadKey]);
 
   const updateRate = (key: keyof PecRateMap, value: number) => {
     setRates(prev => ({ ...prev, [key]: Number.isFinite(value) ? value : 0 }));
+  };
+
+  const originalRates = ratesData ? pecRowToRateMap(ratesData.rate ?? ratesData.default) : PEC_RATES;
+  const changedRateKeys = PEC_RATE_FIELDS.filter(f => rates[f.key] !== originalRates[f.key]);
+  const handleSaveRates = async () => {
+    setSavingRates(true);
+    try {
+      const changes = Object.fromEntries(changedRateKeys.map(f => [f.key, rates[f.key]]));
+      const res = await fetch('/api/pec-ventures-rates', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ month, year, ...changes }), credentials: 'include',
+      });
+      if (!res.ok) throw new Error((await res.json()).message || 'Failed to save rates');
+      await qc.invalidateQueries({ queryKey: ['/api/pec-ventures-rates'] });
+      toast({ title: 'Rates saved', description: 'Rates apply from the selected month; saved month snapshots remain unchanged.' });
+    } catch (err: any) {
+      toast({ title: 'Error', description: err.message, variant: 'destructive' });
+    } finally { setSavingRates(false); }
   };
 
   const updateCell = (idx: number, field: keyof PecRow, value: number) => {
@@ -7887,6 +8046,12 @@ function PecVenturesTab({ month, year, loadKey = 0 }: { month: number; year: num
     }
     setIsSaving(true);
     try {
+      if (!ratesData || changedRateKeys.length) throw new Error('Save or discard rate changes before saving entries.');
+      const snapshot = await fetch('/api/pec-ventures-rates/ensure', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ month, year }), credentials: 'include',
+      });
+      if (!snapshot.ok) throw new Error('Failed to lock rates for this month');
       const dirty = rows.filter(r => r._dirty);
       for (const row of dirty) {
         const { _dirty, id, ...data } = row as any;
@@ -7904,34 +8069,7 @@ function PecVenturesTab({ month, year, loadKey = 0 }: { month: number; year: num
           if (!res.ok) throw new Error('Save failed');
         }
       }
-      // Persist rates. Admin (on an unlocked month) saves the edited rates: snapshots them for
-      // this month AND updates the carry-forward default. Any user then locks the month so saved
-      // data and previous months never change when rates are updated later.
-      if (isAdmin && !ratesLocked) {
-        const ratePayload = { ...rates };
-        const putRate = (m: number, y: number) => fetch('/api/pec-ventures-rates', {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ month: m, year: y, ...ratePayload }), credentials: 'include',
-        });
-        const r1 = await putRate(month, year);
-        // 409 = month got locked concurrently; keep the existing snapshot rather than failing the save.
-        if (!r1.ok && r1.status !== 409) throw new Error('Failed to save rates');
-        await putRate(0, 0); // update going-forward default (best-effort)
-      } else if (isAdmin && ratesLocked && editRatesUnlocked) {
-        // Admin is correcting the rates of an already-saved (locked) month. Force-override just
-        // this month's snapshot; the carry-forward default is left untouched.
-        const res = await fetch('/api/pec-ventures-rates', {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ month, year, ...rates, force: true }), credentials: 'include',
-        });
-        if (!res.ok) throw new Error('Failed to update rates');
-      }
-      // Lock this month if not already locked (idempotent; snapshots default rates if needed)
       await saveCustomQty();
-      await fetch('/api/pec-ventures-rates/ensure', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ month, year }), credentials: 'include',
-      });
       await qc.invalidateQueries({ queryKey: ['/api/pec-ventures-entries', month, year] });
       await qc.invalidateQueries({ queryKey: ['/api/pec-ventures-entries/yearly-summary'] });
       await qc.invalidateQueries({ queryKey: ['/api/pec-ventures-entries/lunch-yearly-summary'] });
@@ -8291,7 +8429,8 @@ function PecVenturesTab({ month, year, loadKey = 0 }: { month: number; year: num
     }
   };
 
-  if (isLoading) return <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin text-blue-500" /></div>;
+  if (isLoading || ratesLoading) return <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin text-blue-500" /></div>;
+  if (ratesError || !ratesData) return <div role="alert">Could not load PEC rates. Please retry before viewing or exporting amounts.</div>;
 
   return (
     <div className="space-y-3">
@@ -8300,10 +8439,10 @@ function PecVenturesTab({ month, year, loadKey = 0 }: { month: number; year: num
           {isSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
           {isSaving ? "Saving..." : "Save"}
         </Button>
-        <Button onClick={handlePrint} variant="outline" className="h-8 px-4 text-sm gap-2" data-testid="btn-pec-print">
+        <Button onClick={handlePrint} disabled={changedRateKeys.length > 0} variant="outline" className="h-8 px-4 text-sm gap-2" data-testid="btn-pec-print">
           <Printer className="w-3 h-3" /> Print
         </Button>
-        <Button onClick={handleExportExcelPec} variant="outline" className="h-8 px-4 text-sm gap-2 text-green-700 border-green-300 hover:bg-green-50" data-testid="btn-pec-export">
+        <Button onClick={handleExportExcelPec} disabled={changedRateKeys.length > 0} variant="outline" className="h-8 px-4 text-sm gap-2 text-green-700 border-green-300 hover:bg-green-50" data-testid="btn-pec-export">
           <FileDown className="w-3 h-3" /> Export Excel
         </Button>
         <Button onClick={() => importRefPec.current?.click()} disabled={!canEditMonth} variant="outline" className="h-8 px-4 text-sm gap-2 text-blue-700 border-blue-300 hover:bg-blue-50" data-testid="btn-pec-import">
@@ -8329,14 +8468,11 @@ function PecVenturesTab({ month, year, loadKey = 0 }: { month: number; year: num
       {isAdmin && (
         <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3 bg-muted/30" data-testid="panel-pec-rates">
           <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
-            <span className="text-sm font-medium">Item Rates {ratesLocked && !editRatesUnlocked && <span className="text-xs text-muted-foreground">(locked for this month)</span>}</span>
+            <span className="text-sm font-medium">Item Rates {ratesLocked && <span className="text-xs text-muted-foreground">(locked for this month)</span>}</span>
             <div className="flex items-center gap-2">
-              {ratesLocked && !editRatesUnlocked && <span className="text-xs text-amber-600 dark:text-amber-400">Saved months keep their original rates.</span>}
-              {ratesLocked && !editRatesUnlocked && (
-                <Button size="sm" variant="outline" onClick={() => setEditRatesUnlocked(true)} className="h-7 px-3 text-xs gap-1 text-blue-700 border-blue-300 hover:bg-blue-50" data-testid="btn-pec-edit-rates">
-                  <Pencil className="w-3 h-3" /> Edit Rates
-                </Button>
-              )}
+              {ratesLocked && <span className="text-xs text-amber-600 dark:text-amber-400">Select an unsaved month to update rates.</span>}
+              {!!changedRateKeys.length && <Button size="sm" variant="outline" onClick={() => setRates(originalRates)} disabled={savingRates}>Discard</Button>}
+              <Button size="sm" variant="outline" onClick={handleSaveRates} disabled={!ratesData || ratesLocked || !changedRateKeys.length || savingRates} data-testid="btn-pec-save-rates">Save rates</Button>
             </div>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
@@ -8345,9 +8481,10 @@ function PecVenturesTab({ month, year, loadKey = 0 }: { month: number; year: num
                 <span className="text-muted-foreground">{f.label} ({f.unit.replace('/', '')})</span>
                 <input
                   type="number"
+                  min="0"
                   step="0.001"
                   value={rates[f.key]}
-                  disabled={ratesLocked && !editRatesUnlocked}
+                  disabled={!ratesData || ratesLocked || savingRates}
                   onChange={e => updateRate(f.key, parseFloat(e.target.value))}
                   className="border rounded px-2 py-1 bg-background disabled:opacity-60 disabled:cursor-not-allowed"
                   data-testid={`input-pec-rate-${f.key}`}
@@ -8355,8 +8492,7 @@ function PecVenturesTab({ month, year, loadKey = 0 }: { month: number; year: num
               </label>
             ))}
           </div>
-          {!ratesLocked && <p className="text-xs text-muted-foreground mt-2">Edit rates, then click Save. Rates are locked once this month is saved.</p>}
-          {ratesLocked && editRatesUnlocked && <p className="text-xs text-amber-600 dark:text-amber-400 mt-2">Editing saved rates — click Save to apply the new rates to this month.</p>}
+          {!ratesLocked && <p className="text-xs text-muted-foreground mt-2">Save changes to apply them from this month onward. Previously saved month snapshots remain unchanged.</p>}
         </div>
       )}
 
@@ -8587,16 +8723,23 @@ function PecVentureSummaryTab({ currentYear }: { currentYear: number }) {
     queryKey: ['/api/pec-ventures-entries/lunch-yearly-summary', summaryYear],
     queryFn: () => fetch(`/api/pec-ventures-entries/lunch-yearly-summary?year=${summaryYear}`,{credentials:'include'}).then(r=>r.json()),
   });
+  const { data: dateEntryRates, isLoading: dateEntryRatesLoading, isError: dateEntryRatesError } =
+    useDateEntryRates("pec", summaryYear);
 
-  // Per-month rate snapshots for the selected year. Each month uses its own locked rate so
-  // amounts match what was saved; months without a snapshot fall back to the carry-forward default.
-  const { data: yearRates } = useQuery<{ monthly: any[]; default: any }>({
+  // The API resolves snapshots and effective changes separately for each month.
+  const { data: yearRates, isLoading: ratesLoading, isError: ratesError } = useQuery<{ monthly: any[]; default: any }>({
     queryKey: ['/api/pec-ventures-rates', 'year', summaryYear],
-    queryFn: () => fetch(`/api/pec-ventures-rates?year=${summaryYear}`,{credentials:'include'}).then(r=>r.json()),
+    queryFn: async () => {
+      const res = await fetch(`/api/pec-ventures-rates?year=${summaryYear}`, { credentials: 'include' });
+      if (!res.ok) throw new Error('Failed to load PEC rates');
+      return res.json();
+    },
   });
   const rateMonthMap = new Map<number, PecRateMap>((yearRates?.monthly||[]).map((row:any)=>[row.month, pecRowToRateMap(row)]));
   const defaultRate: PecRateMap = yearRates?.default ? pecRowToRateMap(yearRates.default) : { ...PEC_RATES };
   const rateForMonth = (m: number): PecRateMap => rateMonthMap.get(m) ?? defaultRate;
+  const billRateForMonth = (m: number, item: "lunch" | "dinner") =>
+    dateEntryRates?.find(row => row.month === m)?.rates[item] ?? DATE_ENTRY_RATE_DEFAULTS.pec[item];
 
   const { data: customYr = [] } = useQuery<{ itemId: number; name: string; unit: string; month: number; qty: number; amount: number }[]>({
     queryKey: ['/api/pec-custom-items/yearly', summaryYear],
@@ -8634,9 +8777,11 @@ function PecVentureSummaryTab({ currentYear }: { currentYear: number }) {
   const grandCustomAmt = (id: number) => filteredMonths.reduce((s,m) => s + (customCell(id,m)?.amount||0), 0);
   const grandLunchOrder  = () => filteredMonths.reduce((s,m) => s + (lunchMap.get(m)?.lunchOrder||0), 0);
   const grandLunchBill   = () => filteredMonths.reduce((s,m) => s + (lunchMap.get(m)?.lunchBill||0), 0);
+  const grandLunchAmount = () => filteredMonths.reduce((s,m) => s + (lunchMap.get(m)?.lunchBill||0)*billRateForMonth(m, "lunch"), 0);
   const grandLunchTotal  = () => filteredMonths.reduce((s,m) => s + (lunchMap.get(m)?.lunchTotal||0), 0);
   const grandDinnerOrder = () => filteredMonths.reduce((s,m) => s + (lunchMap.get(m)?.dinnerOrder||0), 0);
   const grandDinnerBill  = () => filteredMonths.reduce((s,m) => s + (lunchMap.get(m)?.dinnerBill||0), 0);
+  const grandDinnerAmount = () => filteredMonths.reduce((s,m) => s + (lunchMap.get(m)?.dinnerBill||0)*billRateForMonth(m, "dinner"), 0);
   const grandDinnerTotal = () => filteredMonths.reduce((s,m) => s + (lunchMap.get(m)?.dinnerTotal||0), 0);
 
   const thS = "border border-gray-400 bg-blue-900 text-white text-center text-xs font-bold px-2 py-1 whitespace-nowrap";
@@ -8662,8 +8807,8 @@ function PecVentureSummaryTab({ currentYear }: { currentYear: number }) {
       // Columns: Month | L-Bill | L-Amt | D-Bill | D-Amt | 10×Qty + MilkQty | 10×Amt + MilkAmt | Grand Total
       const allCols = [
         'Month',
-        'Lunch Bill Qty Total', 'Amount (Lunch Bill Qty Total *70)',
-        'Dinner Bill Qty Total', 'Amount (Dinner Bill Qty Total *70)',
+        'Lunch Bill Qty Total', 'Lunch Amount (₹)',
+        'Dinner Bill Qty Total', 'Dinner Amount (₹)',
         ...PEC_ITEMS.map(c=>c.label+' Qty'), 'Milk Qty (L)',
         ...PEC_ITEMS.map(c=>c.label+' Amt (₹)'), 'Milk Amt (₹)',
         ...customList.flatMap(c=>[`${c.name} Qty (${c.unit})`, `${c.name} Amt (₹)`]),
@@ -8692,8 +8837,8 @@ function PecVentureSummaryTab({ currentYear }: { currentYear: number }) {
         const lBill = ld?.lunchBill||0; const dBill = ld?.dinnerBill||0;
         const vals = [
           MONTHS[m-1],
-          lBill||'', lBill ? lBill*70 : '',
-          dBill||'', dBill ? dBill*70 : '',
+          lBill||'', lBill ? lBill*billRateForMonth(m, "lunch") : '',
+          dBill||'', dBill ? dBill*billRateForMonth(m, "dinner") : '',
           ...PEC_ITEMS.map(c=>(r[c.key]||0)||''), milkQ||'',
           ...PEC_ITEMS.map(c=>((r[c.key]||0)*rateForMonth(m)[c.key as keyof PecRateMap])||''), (milkQ*rateForMonth(m).milk)||'',
           ...customList.flatMap(c=>[customCell(c.itemId,m)?.qty||'', customCell(c.itemId,m)?.amount||'']),
@@ -8712,8 +8857,8 @@ function PecVentureSummaryTab({ currentYear }: { currentYear: number }) {
       const glb=grandLunchBill(), gdb=grandDinnerBill();
       const totVals = [
         'GRAND TOTAL',
-        glb||'-', glb ? glb*70 : '-',
-        gdb||'-', gdb ? gdb*70 : '-',
+        glb||'-', grandLunchAmount()||'-',
+        gdb||'-', grandDinnerAmount()||'-',
         ...PEC_ITEMS.map(c=>grandTotQty(c.key)||''), grandMilkQty()||'',
         ...PEC_ITEMS.map(c=>grandTotAmt(c.key)||''), grandMilkAmt()||'',
         ...customList.flatMap(c=>[grandCustomQty(c.itemId)||'', grandCustomAmt(c.itemId)||'']),
@@ -8728,6 +8873,9 @@ function PecVentureSummaryTab({ currentYear }: { currentYear: number }) {
       a.download=`PEC_Ventures_Summary_${summaryYear}.xlsx`; a.click();
     } catch(err:any){ toast({title:'Export Failed',description:err.message,variant:'destructive'}); }
   };
+
+  if (ratesLoading || dateEntryRatesLoading) return <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin text-blue-500" /></div>;
+  if (ratesError || !yearRates || dateEntryRatesError || !dateEntryRates) return <div role="alert">Could not load PEC rates. Please retry before viewing or exporting amounts.</div>;
 
   return (
     <div className="space-y-4">
@@ -8769,7 +8917,7 @@ function PecVentureSummaryTab({ currentYear }: { currentYear: number }) {
             <thead>
               <tr>
                 <th className={thS} rowSpan={2}>Month</th>
-                <th className={thLunch} colSpan={4}>🍱 Lunch &amp; Dinner (₹70 / plate)</th>
+                <th className={thLunch} colSpan={4}>🍱 Lunch &amp; Dinner (effective monthly rate)</th>
                 <th className={thS} colSpan={11}>Qty (Items)</th>
                 <th className={thAmt} colSpan={11}>Amount (₹) (Items)</th>
                 {customList.length > 0 && <th className={thLunch} colSpan={customList.length * 2}>Additional Items</th>}
@@ -8794,9 +8942,9 @@ function PecVentureSummaryTab({ currentYear }: { currentYear: number }) {
                   <tr key={m} className="hover:bg-muted/30">
                     <td className={`${tdS} font-semibold`}>{MONTHS[m-1]}</td>
                     <td className={tdLunch}>{fq(ld?.lunchBill||0)}</td>
-                    <td className={tdLunch}>{ld?.lunchBill ? fa((ld.lunchBill)*70) : ''}</td>
+                    <td className={tdLunch}>{ld?.lunchBill ? fa(ld.lunchBill*billRateForMonth(m, "lunch")) : ''}</td>
                     <td className={tdLunch}>{fq(ld?.dinnerBill||0)}</td>
-                    <td className={tdLunch}>{ld?.dinnerBill ? fa((ld.dinnerBill)*70) : ''}</td>
+                    <td className={tdLunch}>{ld?.dinnerBill ? fa(ld.dinnerBill*billRateForMonth(m, "dinner")) : ''}</td>
                     {PEC_ITEMS.flatMap(c=>[
                       <td key={c.key+'q'} className={tdS}>{fq(r[c.key] as number)}</td>
                     ])}
@@ -8815,9 +8963,9 @@ function PecVentureSummaryTab({ currentYear }: { currentYear: number }) {
               <tr className="font-bold">
                 <td className={totS}>TOTAL</td>
                 <td className={`${totS} text-orange-800`}>{fq(grandLunchBill()) || '-'}</td>
-                <td className={`${totS} text-orange-800`}>{grandLunchBill() ? fa(grandLunchBill()*70) : '-'}</td>
+                <td className={`${totS} text-orange-800`}>{grandLunchBill() ? fa(grandLunchAmount()) : '-'}</td>
                 <td className={`${totS} text-orange-800`}>{fq(grandDinnerBill()) || '-'}</td>
-                <td className={`${totS} text-orange-800`}>{grandDinnerBill() ? fa(grandDinnerBill()*70) : '-'}</td>
+                <td className={`${totS} text-orange-800`}>{grandDinnerBill() ? fa(grandDinnerAmount()) : '-'}</td>
                 {PEC_ITEMS.flatMap(c=>[
                   <td key={c.key+'q'} className={totS}>{fq(grandTotQty(c.key)) || '-'}</td>
                 ])}
@@ -9012,6 +9160,10 @@ export function DateEntryTab() {
       {selectedClient === "dashboard" && (
         <DateEntryDashboard year={parseInt(year)} />
       )}
+      {isManagedRateClient(selectedClient) && currentUser?.role === "admin" &&
+        <DateEntryRateEditor client={selectedClient} month={parseInt(month)} year={parseInt(year)} />}
+      {selectedClient === "pec_ventures" && currentUser?.role === "admin" &&
+        <DateEntryRateEditor client="pec" month={parseInt(month)} year={parseInt(year)} />}
       {selectedClient === "ubl" && (
         <Tabs value={ublSubTab} onValueChange={setUblSubTab}>
           <TabsList className="mb-4 flex-wrap h-auto">
@@ -9105,6 +9257,7 @@ export function DateEntryTab() {
             month={parseInt(month)}
             year={parseInt(year)}
             canEdit={currentUser?.role === "admin" || isCurrent}
+            canManageRates={currentUser?.role === "admin"}
           />
         );
       })()}

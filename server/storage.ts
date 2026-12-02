@@ -3580,7 +3580,17 @@ export class DatabaseStorage implements IStorage {
   async getClientForm(clientId: number, formId: number, month: number, year: number): Promise<{ fields: any[]; entries: any[] }> {
     const prefix = `${year}-${String(month).padStart(2, '0')}-%`;
     const [entryRows]: any = await pool.query(
-      `SELECT e.field_id AS fieldId, e.entry_date AS entryDate, e.qty, e.rate
+      `SELECT e.field_id AS fieldId, e.entry_date AS entryDate, e.qty,
+              COALESCE((
+                SELECT r.rate FROM date_entry_rate_changes r
+                WHERE r.client = CONCAT('custom_', f.client_id)
+                  AND r.item = CONCAT('field_', f.id)
+                  AND (r.year * 12 + r.month) <= (
+                    CAST(SUBSTRING(e.entry_date, 1, 4) AS UNSIGNED) * 12 +
+                    CAST(SUBSTRING(e.entry_date, 6, 2) AS UNSIGNED)
+                  )
+                ORDER BY r.year DESC, r.month DESC LIMIT 1
+              ), e.rate) AS rate
        FROM client_form_entries e JOIN client_form_fields f ON f.id = e.field_id
        WHERE f.client_id = ? AND f.form_id = ? AND e.entry_date LIKE ? AND e.qty > 0`,
       [clientId, formId, prefix],
@@ -3607,7 +3617,16 @@ export class DatabaseStorage implements IStorage {
       `SELECT cf.client_id AS clientId, c.name AS clientName,
               cf.id AS formId, cf.name AS formName,
               CAST(SUBSTRING(e.entry_date, 6, 2) AS UNSIGNED) AS month,
-              COALESCE(SUM(e.qty * e.rate), 0) AS amount
+              COALESCE(SUM(e.qty * COALESCE((
+                SELECT r.rate FROM date_entry_rate_changes r
+                WHERE r.client = CONCAT('custom_', cf.client_id)
+                  AND r.item = CONCAT('field_', f.id)
+                  AND (r.year * 12 + r.month) <= (
+                    CAST(SUBSTRING(e.entry_date, 1, 4) AS UNSIGNED) * 12 +
+                    CAST(SUBSTRING(e.entry_date, 6, 2) AS UNSIGNED)
+                  )
+                ORDER BY r.year DESC, r.month DESC LIMIT 1
+              ), e.rate)), 0) AS amount
        FROM client_forms cf
        JOIN client_names c ON c.id = cf.client_id
        LEFT JOIN client_form_fields f ON f.form_id = cf.id

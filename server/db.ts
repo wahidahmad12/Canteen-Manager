@@ -184,6 +184,26 @@ async function initPool(): Promise<void> {
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       UNIQUE KEY uq_pec_rate_month_year (month, year)
     )`,
+    `CREATE TABLE IF NOT EXISTS pec_ventures_rate_changes (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      month INT NOT NULL,
+      year INT NOT NULL,
+      item VARCHAR(40) NOT NULL,
+      rate DECIMAL(10,3) NOT NULL,
+      UNIQUE KEY uq_pec_rate_change (year, month, item)
+    )`,
+    `CREATE TABLE IF NOT EXISTS pec_ventures_rate_lock (
+      id INT PRIMARY KEY
+    )`,
+    `CREATE TABLE IF NOT EXISTS date_entry_rate_changes (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      client VARCHAR(40) NOT NULL,
+      item VARCHAR(60) NOT NULL,
+      month INT NOT NULL,
+      year INT NOT NULL,
+      rate DECIMAL(10,3) NOT NULL,
+      UNIQUE KEY uq_date_entry_rate_change (client, item, year, month)
+    )`,
     `CREATE TABLE IF NOT EXISTS banana_rates (
       id INT AUTO_INCREMENT PRIMARY KEY,
       effective_date VARCHAR(10) NOT NULL,
@@ -639,11 +659,8 @@ async function initPool(): Promise<void> {
          WHERE r.id IS NULL`,
       );
       for (const m of missing) {
-        await pool.execute(
-          `INSERT INTO pec_ventures_rates (month,year,red_label,tata_tea,coffee,sugar,ginger,biscuit,tea_cup,green_elaychi,green_tea,black_salt,milk)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-          [m.month, m.year, d.red_label, d.tata_tea, d.coffee, d.sugar, d.ginger, d.biscuit, d.tea_cup, d.green_elaychi, d.green_tea, d.black_salt, d.milk],
-        );
+        const { ensurePecRates } = await import("./pec-rate-history");
+        await ensurePecRates(m.month, m.year);
       }
     }
   } catch (e: any) { console.log('[db] pec rates backfill note:', e.message?.slice(0, 120)); }

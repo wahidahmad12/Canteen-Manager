@@ -1299,6 +1299,16 @@ export type PecVenturesRate = typeof pecVenturesRates.$inferSelect;
 export const insertPecVenturesRateSchema = createInsertSchema(pecVenturesRates).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertPecVenturesRate = z.infer<typeof insertPecVenturesRateSchema>;
 
+export const pecVenturesRateChanges = mysqlTable("pec_ventures_rate_changes", {
+  id: int("id").autoincrement().primaryKey(),
+  month: int("month").notNull(),
+  year: int("year").notNull(),
+  item: varchar("item", { length: 40 }).notNull(),
+  rate: decimal("rate", { precision: 10, scale: 3 }).notNull(),
+}, table => ({
+  monthItem: uniqueIndex("uq_pec_rate_change").on(table.year, table.month, table.item),
+}));
+
 // === BILL OF MATERIAL ===
 export const bomItems = mysqlTable("bom_items", {
   id: int("id").autoincrement().primaryKey(),

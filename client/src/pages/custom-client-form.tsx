@@ -125,8 +125,8 @@ function printTable(title: string, table: HTMLTableElement | null, reportType = 
 
 type ClientForm = { id: number; name: string };
 
-export function CustomClientFormTab({ clientId, clientName, month, year, canEdit }: {
-  clientId: number; clientName: string; month: number; year: number; canEdit: boolean;
+export function CustomClientFormTab({ clientId, clientName, month, year, canEdit, canManageRates }: {
+  clientId: number; clientName: string; month: number; year: number; canEdit: boolean; canManageRates: boolean;
 }) {
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -247,7 +247,7 @@ export function CustomClientFormTab({ clientId, clientName, month, year, canEdit
                   </Button>
                 </div>
               )}
-              <ClientNamedForm key={`${selectedForm.id}-${month}-${year}`} clientId={clientId} clientName={clientName} forms={forms} formId={selectedForm.id} formName={selectedForm.name} month={month} year={year} canEdit={canEdit} />
+              <ClientNamedForm key={`${selectedForm.id}-${month}-${year}`} clientId={clientId} clientName={clientName} forms={forms} formId={selectedForm.id} formName={selectedForm.name} month={month} year={year} canEdit={canEdit} canManageRates={canManageRates} />
             </>
           )}
           {!selectedForm && (
@@ -271,8 +271,8 @@ export function CustomClientFormTab({ clientId, clientName, month, year, canEdit
   );
 }
 
-function ClientNamedForm({ clientId, clientName, forms, formId, formName, month, year, canEdit }: {
-  clientId: number; clientName: string; forms: ClientForm[]; formId: number; formName: string; month: number; year: number; canEdit: boolean;
+function ClientNamedForm({ clientId, clientName, forms, formId, formName, month, year, canEdit, canManageRates }: {
+  clientId: number; clientName: string; forms: ClientForm[]; formId: number; formName: string; month: number; year: number; canEdit: boolean; canManageRates: boolean;
 }) {
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -286,7 +286,18 @@ function ClientNamedForm({ clientId, clientName, forms, formId, formName, month,
       return res.json();
     },
   });
+  const rateQuery = useQuery<{ month: number; rates: Record<string, number> }[]>({
+    queryKey: ["/api/client-forms/rates", clientId, year],
+    queryFn: async () => {
+      const res = await fetch(`/api/client-forms/${clientId}/rates?year=${year}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load custom client rates");
+      return res.json();
+    },
+  });
   const fields = data?.fields ?? [];
+  const monthRates = rateQuery.data?.find(row => row.month === month)?.rates;
+  const isPastRateMonth = year < new Date().getFullYear() ||
+    (year === new Date().getFullYear() && month < new Date().getMonth() + 1);
 
   const [qtys, setQtys] = useState<Record<string, string>>({});
   const [rateSnap, setRateSnap] = useState<Record<string, number>>({});
@@ -314,7 +325,8 @@ function ClientNamedForm({ clientId, clientName, forms, formId, formName, month,
     });
   }, [month, year]);
 
-  const rateFor = (f: Field, iso: string) => rateSnap[keyOf(f.id, iso)] ?? f.rate;
+  const effectiveFieldRate = (f: Field) => monthRates?.[`field_${f.id}`] ?? f.rate;
+  const rateFor = (f: Field, iso: string) => rateSnap[keyOf(f.id, iso)] ?? effectiveFieldRate(f);
   const qtyOf = (f: Field, iso: string) => n(qtys[keyOf(f.id, iso)]);
   const fieldQty = (f: Field) => dates.reduce((s, d) => s + qtyOf(f, d.iso), 0);
   const fieldAmt = (f: Field) => dates.reduce((s, d) => s + qtyOf(f, d.iso) * rateFor(f, d.iso), 0);
@@ -324,6 +336,7 @@ function ClientNamedForm({ clientId, clientName, forms, formId, formName, month,
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["/api/client-forms", clientId] });
     qc.invalidateQueries({ queryKey: ["/api/client-forms/yearly"] });
+    qc.invalidateQueries({ queryKey: ["/api/client-forms/rates", clientId] });
   };
 
   const addField = async (label: string, rateStr: string) => {
@@ -368,10 +381,15 @@ function ClientNamedForm({ clientId, clientName, forms, formId, formName, month,
 
   const changeRate = async (f: Field, v: string) => {
     const rate = Number(v);
-    if (!Number.isFinite(rate) || rate < 0 || rate === f.rate) return;
+    if (!Number.isFinite(rate) || rate < 0 || rate >= 10000000 ||
+        Math.abs(rate * 1000 - Math.round(rate * 1000)) > 1e-7 ||
+        rate === effectiveFieldRate(f) || isPastRateMonth) return;
     try {
-      await sendJson(`/api/client-forms/fields/${f.id}`, "PUT", { rate });
+      await sendJson(`/api/client-forms/${clientId}/rates`, "PUT", {
+        month, year, changes: { [`field_${f.id}`]: rate },
+      });
       refresh();
+      toast({ title: "Rate update ho gaya", description: `${f.label} rate ${MONTHS[month - 1]} ${year} se apply hoga.` });
     } catch (e: any) {
       toast({ title: "Rate update nahi hua", description: e.message, variant: "destructive" });
     }
@@ -407,13 +425,24 @@ function ClientNamedForm({ clientId, clientName, forms, formId, formName, month,
         toast({ title: "File me koi valid row nahi mili", description: "Format: Column Name | Rate", variant: "destructive" });
         return;
       }
-      let added = 0, updated = 0;
+      if (canManageRates && isPastRateMonth && items.some(it => {
+        const existing = fields.find(f => f.active && f.label.toLowerCase() === it.label.toLowerCase());
+        return existing && effectiveFieldRate(existing) !== it.rate;
+      })) {
+        toast({ title: "Past month rate update nahi ho sakta", description: "Current ya future month select karke import karein.", variant: "destructive" });
+        return;
+      }
+      let added = 0, updated = 0, skippedRateUpdates = 0;
       for (const it of items) {
         const existing = fields.find(f => f.active && f.label.toLowerCase() === it.label.toLowerCase());
         if (existing) {
-          if (existing.rate !== it.rate) {
-            await sendJson(`/api/client-forms/fields/${existing.id}`, "PUT", { rate: it.rate });
+          if (canManageRates && effectiveFieldRate(existing) !== it.rate) {
+            await sendJson(`/api/client-forms/${clientId}/rates`, "PUT", {
+              month, year, changes: { [`field_${existing.id}`]: it.rate },
+            });
             updated++;
+          } else if (!canManageRates && effectiveFieldRate(existing) !== it.rate) {
+            skippedRateUpdates++;
           }
         } else {
           await sendJson(`/api/client-forms/${clientId}/forms/${formId}/fields`, "POST", { label: it.label, rate: it.rate });
@@ -421,7 +450,7 @@ function ClientNamedForm({ clientId, clientName, forms, formId, formName, month,
         }
       }
       refresh();
-      toast({ title: "Import ho gaya", description: `${added} column add, ${updated} rate update` });
+      toast({ title: "Import ho gaya", description: `${added} column add, ${updated} rate update${skippedRateUpdates ? `, ${skippedRateUpdates} rate update admin ke liye chhoda` : ""}` });
     } catch (err: any) {
       refresh();
       toast({ title: "Import nahi hua", description: err.message, variant: "destructive" });
@@ -533,8 +562,9 @@ function ClientNamedForm({ clientId, clientName, forms, formId, formName, month,
 
   const unusedPresets = PRESETS.filter(p => !fields.some(f => f.label.toLowerCase() === p.toLowerCase()));
 
-  if (isLoading) return <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin" /></div>;
+  if (isLoading || rateQuery.isLoading) return <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin" /></div>;
   if (isError) return <div className="text-sm text-red-600 py-6">Form load nahi ho paya. Page refresh karke dobara try karein.</div>;
+  if (rateQuery.isError || !rateQuery.data) return <div role="alert" className="text-sm text-red-600 py-6">Rates load nahi ho paye. Page refresh karke dobara try karein.</div>;
 
   return (
     <Tabs defaultValue="entry">
@@ -547,6 +577,7 @@ function ClientNamedForm({ clientId, clientName, forms, formId, formName, month,
         {canEdit && (
           <div className="mb-4 p-3 rounded-lg border bg-muted/30 space-y-2">
             <div className="text-sm font-semibold">Form Builder — columns (Breakfast, Lunch, Tea ...) aur unka rate</div>
+            {isPastRateMonth && <div className="text-xs text-muted-foreground">Past months ke rates locked hain; current ya future month select karke rate update karein.</div>}
             <div className="flex flex-wrap gap-2 items-center">
               <Input placeholder="Column name (e.g. Lemon Tea)" value={newLabel} onChange={e => setNewLabel(e.target.value)} className="w-52 h-9" data-testid="input-custom-field-label" />
               <Input type="number" min="0" step="0.01" placeholder="Rate ₹" value={newRate} onChange={e => setNewRate(e.target.value)} className="w-28 h-9" data-testid="input-custom-field-rate" />
@@ -571,7 +602,7 @@ function ClientNamedForm({ clientId, clientName, forms, formId, formName, month,
                     <Button size="icon" variant="ghost" className="h-6 w-6" disabled={idx === arr.length - 1} onClick={() => moveField(f, 1)} title="Move right"><ChevronRight className="w-3.5 h-3.5" /></Button>
                     <span className="font-medium">{f.label}</span>
                     <span>₹</span>
-                    <Input key={`${f.id}-${f.rate}`} type="number" min="0" step="0.01" defaultValue={f.rate} onBlur={e => changeRate(f, e.target.value)} className="w-20 h-7 text-xs" title="Naye entries ke liye rate (purane saved din same rahenge)" />
+                    <Input key={`${f.id}-${effectiveFieldRate(f)}`} type="number" min="0" step="0.001" defaultValue={effectiveFieldRate(f)} onBlur={e => changeRate(f, e.target.value)} disabled={!canManageRates || isPastRateMonth} className="w-20 h-7 text-xs" title="Selected month se aur aage apply hone wala rate" />
                     <Button size="icon" variant="ghost" className="h-6 w-6 text-red-600" onClick={() => removeField(f)} title="Remove column"><Trash2 className="w-3.5 h-3.5" /></Button>
                   </div>
                 ))}
@@ -614,7 +645,7 @@ function ClientNamedForm({ clientId, clientName, forms, formId, formName, month,
                   <tr>
                     <th className="p-2 text-left">Date</th>
                     <th className="p-2 text-left">Day</th>
-                    {fields.map(f => <th key={f.id} className="p-2 text-center">{f.label}<div className="font-normal text-[10px]">₹{fmt(f.rate)}</div></th>)}
+                    {fields.map(f => <th key={f.id} className="p-2 text-center">{f.label}<div className="font-normal text-[10px]">₹{fmt(effectiveFieldRate(f))}</div></th>)}
                     <th className="p-2 text-right">Day Total ₹</th>
                   </tr>
                 </thead>

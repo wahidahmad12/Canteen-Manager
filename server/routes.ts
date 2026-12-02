@@ -30,6 +30,9 @@ import { registerVoiceItemRoutes } from "./voice-item-routes";
 import { changePasswordHandler } from "./change-password";
 import { registerMealRegisterRoutes } from "./meal-register-routes";
 import { saveUblContractorMeals } from "./daily-entry-save";
+import { getPecRates, setPecRates, ensurePecRates } from "./pec-rate-history";
+import { PEC_RATE_KEYS, type PecRateKey } from "../shared/pec-rate-history";
+import { DATE_ENTRY_RATE_DEFAULTS, resolveDateEntryRates, resolveRateMap, type RateClient, type RateChange } from "../shared/date-entry-rates";
 
 const webauthnRegChallenges = new Map<number, string>();
 const webauthnAuthChallenges = new Map<number, string>();
@@ -3858,6 +3861,110 @@ export async function registerRoutes(
     res.json({ price });
   });
 
+  app.get('/api/date-entry-rates', requireAuth, async (req, res) => {
+    try {
+      const client = String(req.query.client || '') as RateClient;
+      const year = Number(req.query.year);
+      if (!Object.prototype.hasOwnProperty.call(DATE_ENTRY_RATE_DEFAULTS, client) ||
+          !Number.isInteger(year) || year < 2000 || year > 2100) {
+        return res.status(400).json({ message: 'Invalid client or year' });
+      }
+      const [rows]: any = await pool.query(
+        'SELECT client, item, rate, month, year FROM date_entry_rate_changes WHERE client = ? AND year <= ?',
+        [client, year],
+      );
+      res.json(Array.from({ length: 12 }, (_, i) => ({
+        month: i + 1, rates: resolveDateEntryRates(client, rows as RateChange[], i + 1, year),
+      })));
+    } catch (err: any) { res.status(500).json({ message: err.message }); }
+  });
+  app.put('/api/date-entry-rates', requireAdmin, async (req, res) => {
+    try {
+      const { client, month, year, changes } = req.body ?? {};
+      if (typeof client !== 'string' || !Object.prototype.hasOwnProperty.call(DATE_ENTRY_RATE_DEFAULTS, client) ||
+          !Number.isInteger(month) || month < 1 || month > 12 ||
+          !Number.isInteger(year) || year < 2000 || year > 2100 ||
+          !changes || typeof changes !== 'object' || Array.isArray(changes)) {
+        return res.status(400).json({ message: 'Invalid client, month, year or changes' });
+      }
+      const now = new Date();
+      if (year < now.getFullYear() || (year === now.getFullYear() && month < now.getMonth() + 1)) {
+        return res.status(400).json({ message: 'Rates can only be changed for the current or a future month.' });
+      }
+      const entries = Object.entries(changes);
+      const defaults = DATE_ENTRY_RATE_DEFAULTS[client as RateClient];
+      if (!entries.length || entries.some(([item, rate]) =>
+        !Object.prototype.hasOwnProperty.call(defaults, item) || typeof rate !== 'number' ||
+        !Number.isFinite(rate) || rate < 0 || rate >= 10000000 ||
+        Math.abs(rate * 1000 - Math.round(rate * 1000)) > 1e-7)) {
+        return res.status(400).json({ message: 'Invalid item or rate' });
+      }
+      const values = entries.map(([item, rate]) => [client, item, month, year, rate]);
+      await pool.query(
+        'INSERT INTO date_entry_rate_changes (client, item, month, year, rate) VALUES ? ON DUPLICATE KEY UPDATE rate = VALUES(rate)',
+        [values],
+      );
+      res.json({ ok: true });
+    } catch (err: any) { res.status(500).json({ message: err.message }); }
+  });
+  app.get('/api/client-forms/:clientId/rates', requirePermission('salesinvoice'), async (req, res) => {
+    try {
+      const clientId = Number(req.params.clientId);
+      const year = Number(req.query.year);
+      if (!Number.isInteger(clientId) || clientId <= 0 || !Number.isInteger(year) || year < 2000 || year > 2100) {
+        return res.status(400).json({ message: 'Invalid client or year' });
+      }
+      const client = `custom_${clientId}`;
+      const [fields]: any = await pool.query(
+        'SELECT id, rate FROM client_form_fields WHERE client_id = ? AND active = 1',
+        [clientId],
+      );
+      const defaults = Object.fromEntries(fields.map((field: any) => [`field_${field.id}`, Number(field.rate) || 0]));
+      const [rows]: any = await pool.query(
+        'SELECT client, item, rate, month, year FROM date_entry_rate_changes WHERE client = ? AND year <= ?',
+        [client, year],
+      );
+      res.json(Array.from({ length: 12 }, (_, i) => ({
+        month: i + 1,
+        rates: resolveRateMap(defaults, client, rows as RateChange[], i + 1, year),
+      })));
+    } catch (err: any) { res.status(500).json({ message: err.message }); }
+  });
+  app.put('/api/client-forms/:clientId/rates', requireAdmin, async (req, res) => {
+    try {
+      const clientId = Number(req.params.clientId);
+      const { month, year, changes } = req.body ?? {};
+      if (!Number.isInteger(clientId) || clientId <= 0 ||
+          !Number.isInteger(month) || month < 1 || month > 12 ||
+          !Number.isInteger(year) || year < 2000 || year > 2100 ||
+          !changes || typeof changes !== 'object' || Array.isArray(changes)) {
+        return res.status(400).json({ message: 'Invalid client, month, year or changes' });
+      }
+      const now = new Date();
+      if (year < now.getFullYear() || (year === now.getFullYear() && month < now.getMonth() + 1)) {
+        return res.status(400).json({ message: 'Rates can only be changed for the current or a future month.' });
+      }
+      const [fields]: any = await pool.query(
+        'SELECT id FROM client_form_fields WHERE client_id = ? AND active = 1',
+        [clientId],
+      );
+      const allowedItems = new Set((fields as any[]).map(field => `field_${field.id}`));
+      const entries = Object.entries(changes);
+      if (!entries.length || entries.some(([item, rate]) =>
+        !allowedItems.has(item) || typeof rate !== 'number' ||
+        !Number.isFinite(rate) || rate < 0 || rate >= 10000000 ||
+        Math.abs(rate * 1000 - Math.round(rate * 1000)) > 1e-7)) {
+        return res.status(400).json({ message: 'Invalid item or rate' });
+      }
+      const client = `custom_${clientId}`;
+      await pool.query(
+        'INSERT INTO date_entry_rate_changes (client, item, rate, month, year) VALUES ? ON DUPLICATE KEY UPDATE rate = VALUES(rate)',
+        [entries.map(([item, rate]) => [client, item, rate, month, year])],
+      );
+      res.json({ ok: true });
+    } catch (err: any) { res.status(500).json({ message: err.message }); }
+  });
+
   app.get('/api/pec-ventures-entries/yearly-summary', requirePermission('salesinvoice'), async (req, res) => {
     const year = Number(req.query.year) || new Date().getFullYear();
     res.json(await storage.getPecVenturesYearlySummary(year));
@@ -3885,6 +3992,9 @@ export async function registerRoutes(
         }
       }
       const payload = (Number.isFinite(month) && Number.isFinite(year)) ? { ...req.body, month, year } : req.body;
+      if (Number.isInteger(month) && month >= 1 && month <= 12 && Number.isInteger(year) && year >= 2000 && year <= 2100) {
+        await ensurePecRates(month, year);
+      }
       const entry = await storage.createPecVenturesEntry(payload); res.status(201).json(entry);
     }
     catch (err: any) { res.status(500).json({ message: err.message }); }
@@ -3907,16 +4017,18 @@ export async function registerRoutes(
 
   app.get('/api/pec-ventures-rates', requirePermission('salesinvoice'), async (req, res) => {
     try {
-      const def = await storage.getPecVenturesRate(0, 0);
+      const year = Number(req.query.year);
+      if (!Number.isInteger(year) || year < 2000 || year > 2100) return res.status(400).json({ message: 'Invalid year' });
       if (req.query.month !== undefined) {
         const month = Number(req.query.month);
-        const year = Number(req.query.year) || new Date().getFullYear();
-        const rate = await storage.getPecVenturesRate(month, year);
-        res.json({ rate, default: def });
+        if (!Number.isInteger(month) || month < 1 || month > 12) return res.status(400).json({ message: 'Invalid month' });
+        const rates = await getPecRates(month, year);
+        res.json({ rate: rates.snapshot, default: rates.effective });
       } else {
-        const year = Number(req.query.year) || new Date().getFullYear();
-        const monthly = (await storage.getPecVenturesRatesByYear(year)).filter(r => r.month >= 1 && r.month <= 12 && r.year === year);
-        res.json({ monthly, default: def });
+        const monthly = await Promise.all(Array.from({ length: 12 }, async (_, i) => ({
+          month: i + 1, ...(await getPecRates(i + 1, year)).effective,
+        })));
+        res.json({ monthly, default: null });
       }
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
@@ -3924,20 +4036,23 @@ export async function registerRoutes(
     try {
       const month = Number(req.body.month);
       const year = Number(req.body.year);
-      const isDefault = month === 0 && year === 0;
-      if (!isDefault && (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 2000 || year > 2100)) {
+      if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 2000 || year > 2100) {
         return res.status(400).json({ message: 'Invalid month/year' });
       }
-      const rateKeys = ['redLabel','tataTea','coffee','sugar','ginger','biscuit','teaCup','greenElaychi','greenTea','blackSalt','milk'];
-      for (const k of rateKeys) {
+      const now = new Date();
+      if (year < now.getFullYear() || (year === now.getFullYear() && month < now.getMonth() + 1)) {
+        return res.status(400).json({ message: 'Rates can only be changed for the current or a future month.' });
+      }
+      const changes: Partial<Record<PecRateKey, number>> = {};
+      for (const k of PEC_RATE_KEYS) {
+        if (req.body[k] === undefined) continue;
         const v = Number(req.body[k]);
-        if (!Number.isFinite(v) || v < 0) return res.status(400).json({ message: `Invalid rate value for ${k}` });
+        if (req.body[k] === null || req.body[k] === '' || !Number.isFinite(v) || v < 0 || v >= 10000000 || Math.abs(v * 1000 - Math.round(v * 1000)) > 1e-7) return res.status(400).json({ message: `Invalid rate value for ${k}` });
+        changes[k] = v;
       }
-      if (!isDefault && req.body.force !== true) {
-        const existing = await storage.getPecVenturesRate(month, year);
-        if (existing) return res.status(409).json({ message: 'This month is locked; its rates cannot be changed.' });
-      }
-      res.json(await storage.upsertPecVenturesRate(req.body));
+      if (!Object.keys(changes).length) return res.status(400).json({ message: 'No rates provided' });
+      if (!await setPecRates(month, year, changes)) return res.status(409).json({ message: 'This month already has saved rates; select an unsaved month.' });
+      res.json({ ok: true });
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
   app.post('/api/pec-ventures-rates/ensure', requirePermission('salesinvoice'), async (req, res) => {
@@ -3947,7 +4062,7 @@ export async function registerRoutes(
       if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 2000 || year > 2100) {
         return res.status(400).json({ message: 'Invalid month/year' });
       }
-      res.json(await storage.ensurePecVenturesRateSnapshot(month, year));
+      res.json(await ensurePecRates(month, year));
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
 
