@@ -328,6 +328,17 @@ export const itemMaster = mysqlTable("item_master", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+export const clientItemRateHistory = mysqlTable("client_item_rate_history", {
+  id: int("id").autoincrement().primaryKey(),
+  clientId: int("client_id").notNull().references(() => clientNames.id),
+  itemId: int("item_id").notNull().references(() => itemMaster.id),
+  rate: decimal("rate", { precision: 12, scale: 3 }).notNull(),
+  effectiveFrom: date("effective_from").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => ({
+  clientItemMonth: uniqueIndex("uq_client_item_rate_month").on(table.clientId, table.itemId, table.effectiveFrom),
+}));
+
 export const whatsappItemAliases = mysqlTable("whatsapp_item_aliases", {
   aliasKey: varchar("alias_key", { length: 64 }).primaryKey(),
   itemId: int("item_id").notNull().references(() => itemMaster.id, { onDelete: "cascade" }),
