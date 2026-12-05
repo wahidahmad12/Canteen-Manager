@@ -225,7 +225,7 @@ function buildSalaryPaymentReceiptHTML(salary: SalaryRecord, employee: Employee,
         <span style="${label}">Payment from</span>
         <div style="${value}">
           <p style="margin:0;font-size:14px;">DJ HOSPITALITY &amp; FACILITY MANAGEMENT PVT LTD</p>
-          <p style="margin:4px 0 0;${muted}">Account: Not recorded</p>
+          <p style="margin:4px 0 0;${muted}">Account: 2587 0500 0626</p>
         </div>
       </div>
       <div style="display:flex;justify-content:space-between;margin-bottom:24px;">
