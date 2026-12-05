@@ -1716,9 +1716,10 @@ function DamageTab({ clientName, clientAddress, officeAddress, employees, empMap
 
 export default function RegistersPage() {
   const now = new Date();
+  const previousMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   const [selectedClient, setSelectedClient] = useState("");
-  const [filterMonth, setFilterMonth] = useState(String(now.getMonth() + 1));
-  const [filterYear, setFilterYear] = useState(String(now.getFullYear()));
+  const [filterMonth, setFilterMonth] = useState(String(previousMonth.getMonth() + 1));
+  const [filterYear, setFilterYear] = useState(String(previousMonth.getFullYear()));
   const { data: clients } = useClientNames();
 
   const clientNames = useMemo(() => {
