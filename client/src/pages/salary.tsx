@@ -207,7 +207,6 @@ function buildSalaryPaymentReceiptHTML(salary: SalaryRecord, employee: Employee,
           <p style="margin:0;font-size:16px;">${esc(employee.name)}</p>
           <p style="margin:4px 0 0;${muted}display:flex;justify-content:flex-end;align-items:center;gap:5px;">${bankIcon}${esc(bankName)}</p>
           <p style="margin:4px 0 0;${muted}">A/c: ${esc(employee.accountNo)}</p>
-          <p style="margin:4px 0 0;${muted}">IFSC: ${esc(employee.ifscCode)}</p>
         </div>
       </div>
       <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px;">
