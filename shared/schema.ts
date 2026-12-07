@@ -1,4 +1,4 @@
-import { mysqlTable, varchar, text, longtext, int, bigint, decimal, date, timestamp, boolean, json, index, uniqueIndex } from "drizzle-orm/mysql-core";
+import { mysqlTable, varchar, text, longtext, int, bigint, decimal, date, datetime, timestamp, boolean, json, index, uniqueIndex } from "drizzle-orm/mysql-core";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
 import { relations, sql } from "drizzle-orm";
@@ -443,7 +443,7 @@ export const salaryRecords = mysqlTable("salary_records", {
   overtimeRate: decimal("overtime_rate", { precision: 10, scale: 2 }).default("0"),
   overtimeAmount: decimal("overtime_amount", { precision: 12, scale: 2 }).default("0"),
   paymentMode: varchar("payment_mode", { length: 500 }).default("Bank Transfer"),
-  paidOn: date("paid_on"),
+  paidOn: datetime("paid_on", { mode: "string" }),
   createdAt: timestamp("created_at").defaultNow(),
 });
 

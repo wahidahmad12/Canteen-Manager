@@ -133,9 +133,26 @@ function esc(s: string | undefined | null): string {
 
 function formatPaymentReceiptDate(date: string | null | undefined): string {
   if (!date) return "Not recorded";
-  const datePart = date.split("T")[0];
+  const datePart = date.split(/[T ]/)[0];
   const parts = datePart.split("-");
   return parts.length === 3 ? `${parts[2]} ${MONTHS[Number(parts[1]) - 1]?.slice(0, 3) || parts[1]} ${parts[0]}` : datePart;
+}
+
+function formatPaymentReceiptDateTime(value: string | null | undefined): string {
+  if (!value) return "Not recorded";
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  if (!match) return formatPaymentReceiptDate(value);
+  const [, year, month, day, hour = "00", minute = "00"] = match;
+  const hourNumber = Number(hour);
+  const hour12 = hourNumber % 12 || 12;
+  const meridiem = hourNumber >= 12 ? "PM" : "AM";
+  return `${Number(day)} ${MONTHS[Number(month) - 1]?.slice(0, 3) || month} '${year.slice(2)}, ${hour12}:${minute} ${meridiem}`;
+}
+
+function toDatetimeLocalValue(value: string | null | undefined): string {
+  if (!value) return "";
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  return match ? `${match[1]}-${match[2]}-${match[3]}T${match[4] || "00"}:${match[5] || "00"}` : "";
 }
 
 function amountInWords(amount: number): string {
@@ -173,14 +190,8 @@ function buildSalaryPaymentReceiptHTML(salary: SalaryRecord, employee: Employee,
   const bankIcon = bankName.toUpperCase().includes("STATE BANK OF INDIA") || bankName.toUpperCase() === "SBI"
     ? `<svg width="16" height="16" viewBox="0 0 120 120" fill="#1665D8"><path d="M60 0a60 60 0 1 0 60 60A60 60 0 0 0 60 0Zm0 36a13 13 0 1 1-13 13 13 13 0 0 1 13-13Zm-6.5 24h13v60h-13Z"/></svg>`
     : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#d97757"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z"/></svg>`;
-  const dateLabel = esc(formatPaymentReceiptDate(paymentDate));
-  const headerDateLabel = (() => {
-    const [y, m, d] = (paymentDate || "").split("T")[0].split("-");
-    if (!y || !m || !d) return dateLabel;
-    const now = new Date();
-    const time = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
-    return esc(`${Number(d)} ${MONTHS[Number(m) - 1]?.slice(0, 3) || m} '${y.slice(2)}, ${time}`);
-  })();
+  const dateLabel = esc(formatPaymentReceiptDateTime(paymentDate));
+  const headerDateLabel = dateLabel;
   const muted = "color:#8e8e93;font-size:12px;";
   const label = "color:#a1a1aa;font-size:14px;width:36%;";
   const value = "color:#3f3f46;text-align:right;width:64%;font-weight:500;";
@@ -637,8 +648,8 @@ export default function SalaryRegister() {
   });
 
   const updatePaidDateMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("PUT", "/api/salary/paid-date", { clientName, month: Number(month), year: Number(year), paidOn: salaryPaidDate || null });
+    mutationFn: async (paidOn?: string | null) => {
+      const res = await apiRequest("PUT", "/api/salary/paid-date", { clientName, month: Number(month), year: Number(year), paidOn: paidOn === undefined ? (salaryPaidDate || null) : (paidOn || null) });
       return res.json();
     },
     onSuccess: () => {
@@ -1136,7 +1147,7 @@ export default function SalaryRegister() {
   useEffect(() => {
     if (salaries && salaries.length > 0 && !salaryPaidDate) {
       const existing = salaries.find(s => s.paidOn);
-      if (existing?.paidOn) setSalaryPaidDate(existing.paidOn);
+      if (existing?.paidOn) setSalaryPaidDate(toDatetimeLocalValue(existing.paidOn));
     }
   }, [salaries]);
 
@@ -1147,7 +1158,7 @@ export default function SalaryRegister() {
     }
     setLoaded(true);
     if (salaryPaidDate) {
-      updatePaidDateMutation.mutate();
+      updatePaidDateMutation.mutate(salaryPaidDate);
     }
   };
 
@@ -1688,13 +1699,19 @@ export default function SalaryRegister() {
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Salary Paid Date</Label>
+                <Label>Salary Payment Date &amp; Time</Label>
                 <Input
-                  type="date"
+                  type="datetime-local"
+                  step="60"
                   value={salaryPaidDate}
-                  onChange={(e) => { setSalaryPaidDate(e.target.value); setLoaded(false); }}
-                  data-testid="input-salary-paid-date"
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setSalaryPaidDate(value);
+                    if (loaded && value.length === 16) updatePaidDateMutation.mutate(value);
+                  }}
+                  data-testid="input-salary-paid-date-time"
                 />
+                <p className="text-[10px] text-muted-foreground">First employee uses this time; others get automatic 1–3 minute gaps.</p>
               </div>
               <Button onClick={handleLoad} data-testid="button-load-salary">
                 <Download className="w-4 h-4 mr-2" />

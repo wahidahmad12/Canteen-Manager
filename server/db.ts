@@ -120,6 +120,7 @@ async function initPool(): Promise<void> {
     `ALTER TABLE employees ADD COLUMN IF NOT EXISTS religion VARCHAR(100) DEFAULT NULL`,
     `ALTER TABLE employees ADD COLUMN IF NOT EXISTS email VARCHAR(255) DEFAULT NULL`,
     `ALTER TABLE employees ADD COLUMN IF NOT EXISTS identification_marks VARCHAR(500) DEFAULT ''`,
+    `ALTER TABLE salary_records MODIFY COLUMN paid_on DATETIME NULL`,
     `CREATE TABLE IF NOT EXISTS employee_photos (
       employee_id INT PRIMARY KEY,
       photo_data LONGTEXT NOT NULL,
