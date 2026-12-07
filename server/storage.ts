@@ -128,6 +128,44 @@ import { bananaRateSqlCase } from "@shared/banana-rate";
 import { calculateProfessionalTax } from "@shared/professional-tax";
 import bcrypt from "bcryptjs";
 
+function normalizePaymentTimestamp(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const match = value.trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (!match) return null;
+  const [, year, month, day, hour = "00", minute = "00", second = "00"] = match;
+  const timestamp = Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second));
+  const date = new Date(timestamp);
+  if (
+    date.getUTCFullYear() !== Number(year) ||
+    date.getUTCMonth() !== Number(month) - 1 ||
+    date.getUTCDate() !== Number(day) ||
+    date.getUTCHours() !== Number(hour) ||
+    date.getUTCMinutes() !== Number(minute) ||
+    date.getUTCSeconds() !== Number(second)
+  ) return null;
+  return `${year}-${month}-${day} ${hour}:${minute}:${second}`;
+}
+
+function addPaymentMinutes(value: string, minutes: number): string {
+  const [datePart, timePart] = value.split(" ");
+  const [year, month, day] = datePart.split("-").map(Number);
+  const [hour, minute, second] = timePart.split(":").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  date.setUTCMinutes(date.getUTCMinutes() + minutes);
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
+}
+
+function generateStaggeredPaymentTimestamps(base: string, count: number): string[] {
+  const timestamps: string[] = [];
+  let current = base;
+  for (let index = 0; index < count; index++) {
+    timestamps.push(current);
+    if (index < count - 1) current = addPaymentMinutes(current, 1 + Math.floor(Math.random() * 3));
+  }
+  return timestamps;
+}
+
 async function getInsertId(dbOrTx: any): Promise<number> {
   const result = await dbOrTx.execute(sql`SELECT LAST_INSERT_ID() as insertId`);
   const rows = Array.isArray(result[0]) ? result[0] : result;
@@ -2466,10 +2504,28 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateSalaryPaidDate(clientName: string, month: number, year: number, paidOn: string | null): Promise<number> {
-    const result = await db.update(salaryRecords)
-      .set({ paidOn })
-      .where(and(eq(salaryRecords.clientName, clientName), eq(salaryRecords.month, month), eq(salaryRecords.year, year)));
-    return (result as any)[0]?.affectedRows || 0;
+    const records = await db.select({ id: salaryRecords.id })
+      .from(salaryRecords)
+      .where(and(eq(salaryRecords.clientName, clientName), eq(salaryRecords.month, month), eq(salaryRecords.year, year)))
+      .orderBy(asc(salaryRecords.id));
+    if (records.length === 0) return 0;
+    if (!paidOn) {
+      await db.update(salaryRecords)
+        .set({ paidOn: null })
+        .where(and(eq(salaryRecords.clientName, clientName), eq(salaryRecords.month, month), eq(salaryRecords.year, year)));
+      return records.length;
+    }
+    const normalizedPaidOn = normalizePaymentTimestamp(paidOn);
+    if (!normalizedPaidOn) throw new Error("Invalid payment date or time");
+    const timestamps = generateStaggeredPaymentTimestamps(normalizedPaidOn, records.length);
+    await db.transaction(async (tx) => {
+      for (let index = 0; index < records.length; index++) {
+        await tx.update(salaryRecords)
+          .set({ paidOn: timestamps[index] })
+          .where(eq(salaryRecords.id, records[index].id));
+      }
+    });
+    return records.length;
   }
 
   async generateSalary(clientName: string, month: number, year: number, paidOn?: string): Promise<SalaryRecord[]> {
@@ -2493,8 +2549,15 @@ export class DatabaseStorage implements IStorage {
     const attendanceRecords = await this.getAttendance(clientName, month, year);
     const allOtRecords = await this.getOvertimeRecords(clientName);
     const results: SalaryRecord[] = [];
+    let paymentTimestamps: string[] = [];
+    if (paidOn) {
+      const normalizedPaidOn = normalizePaymentTimestamp(paidOn);
+      if (!normalizedPaidOn) throw new Error("Invalid payment date or time");
+      paymentTimestamps = generateStaggeredPaymentTimestamps(normalizedPaidOn, activeEmps.length);
+    }
 
-    for (const emp of activeEmps) {
+    for (let empIndex = 0; empIndex < activeEmps.length; empIndex++) {
+      const emp = activeEmps[empIndex];
       const att = attendanceRecords.find(a => a.employeeId === emp.id);
       const paidDays = att ? Number(att.totalPresent) : 0;
       const skillRate = await this.getSkillWageRate((emp.skills || "").trim(), month, year, stateName);
@@ -2552,7 +2615,7 @@ export class DatabaseStorage implements IStorage {
         overtimeHours: String(overtimeHrs),
         overtimeRate: String(overtimeRate),
         overtimeAmount: String(overtimeAmount),
-        ...(paidOn ? { paidOn } : {}),
+        ...(paymentTimestamps.length > 0 ? { paidOn: paymentTimestamps[empIndex] } : {}),
       });
       results.push(record);
     }

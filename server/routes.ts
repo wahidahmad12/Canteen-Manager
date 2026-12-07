@@ -144,6 +144,21 @@ function monthYearFromEntryDate(entryDate: unknown): { month: number; year: numb
   return { year: Number(parts[0]), month: Number(parts[1]) };
 }
 
+function isValidPaymentTimestamp(value: unknown): boolean {
+  if (value === undefined || value === null || value === "") return true;
+  if (typeof value !== "string") return false;
+  const match = value.trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (!match) return false;
+  const [, year, month, day, hour = "00", minute = "00", second = "00"] = match;
+  const parsed = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second)));
+  return parsed.getUTCFullYear() === Number(year)
+    && parsed.getUTCMonth() === Number(month) - 1
+    && parsed.getUTCDate() === Number(day)
+    && parsed.getUTCHours() === Number(hour)
+    && parsed.getUTCMinutes() === Number(minute)
+    && parsed.getUTCSeconds() === Number(second);
+}
+
 function pecPastMonthBlocked(req: Request, month: number, year: number): boolean {
   if (req.session.role === "admin") return false;
   if (!Number.isFinite(month) || !Number.isFinite(year)) return false;
@@ -2061,6 +2076,7 @@ export async function registerRoutes(
   app.post("/api/salary/generate", requireAdmin, async (req, res) => {
     const { clientName, month, year, paidOn } = req.body;
     if (!clientName || !month || !year) return res.status(400).json({ message: "clientName, month, year required" });
+    if (!isValidPaymentTimestamp(paidOn)) return res.status(400).json({ message: "Invalid payment date or time" });
     const records = await storage.generateSalary(clientName, Number(month), Number(year), paidOn || undefined);
     res.json(records);
   });
@@ -2068,6 +2084,7 @@ export async function registerRoutes(
   app.put("/api/salary/paid-date", requireAdmin, async (req, res) => {
     const { clientName, month, year, paidOn } = req.body;
     if (!clientName || !month || !year) return res.status(400).json({ message: "clientName, month, year required" });
+    if (!isValidPaymentTimestamp(paidOn)) return res.status(400).json({ message: "Invalid payment date or time" });
     const updated = await storage.updateSalaryPaidDate(clientName, Number(month), Number(year), paidOn || null);
     res.json({ updated });
   });
