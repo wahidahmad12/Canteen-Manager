@@ -980,7 +980,11 @@ function OvertimeTab({ clientName, clientAddress, officeAddress, employees, empM
   };
 
   const openAdd = () => {
-    setEditingId(null); setFormData(emptyForm); setFormulaDailyRate(null); setOpen(true);
+    const previousMonth = new Date();
+    previousMonth.setDate(1);
+    previousMonth.setMonth(previousMonth.getMonth() - 1);
+    const date = `${previousMonth.getFullYear()}-${String(previousMonth.getMonth() + 1).padStart(2, "0")}-01`;
+    setEditingId(null); setFormData({ ...emptyForm, date }); setFormulaDailyRate(null); setOpen(true);
   };
 
   const handleSubmit = () => {
