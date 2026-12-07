@@ -23,3 +23,10 @@ export function calculateLegacyHra(basicWage: number, monthlyFixedHra: number, p
     fixedHra: Math.round((monthlyFixedHra / 26) * paidDays * 100) / 100,
   };
 }
+
+export function calculatePfAndEsic(basicWage: number, grossWage: number) {
+  return {
+    pfDeduction: Math.round(basicWage * 0.12 * 100) / 100,
+    esicDeduction: Math.round(grossWage * 0.0075 * 100) / 100,
+  };
+}

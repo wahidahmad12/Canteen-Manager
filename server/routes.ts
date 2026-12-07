@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import type { Server } from "http";
 import { storage } from "./storage";
-import { usesLegacyHra } from "../shared/payroll-utils";
+import { calculatePfAndEsic, usesLegacyHra } from "../shared/payroll-utils";
 import { pool, db } from "./db";
 import { CLIENT_COUPON_TYPES } from "../shared/client-coupons";
 import { api } from "@shared/routes";
@@ -67,8 +67,7 @@ function recalculateSalaryRecord(
   const hra5 = includeHra ? Number(record.otherAllowance) || 0 : 0;
   const hra = fixedHra + hra5;
   const grossWage = Math.round((basicWage + da + hra + overtimeAmount) * 100) / 100;
-  const pfDeduction = Math.round(grossWage * 0.12 * 100) / 100;
-  const esicDeduction = Math.round(grossWage * 0.0075 * 100) / 100;
+  const { pfDeduction, esicDeduction } = calculatePfAndEsic(basicWage, grossWage);
   const professionalTax = calculateProfessionalTax(grossWage, record.month, record.year);
   const lwf = Number(record.lwf) || 0;
   const advanceDeduction = Number(record.advanceDeduction) || 0;

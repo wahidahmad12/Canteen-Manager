@@ -2,7 +2,7 @@
 import { db, pool } from "./db";
 import { saveDailyEntry } from "./daily-entry-save";
 import { CONTRACTOR_MEALS } from "../shared/contractor-meals";
-import { calculateLegacyHra, usesLegacyHra } from "../shared/payroll-utils";
+import { calculateLegacyHra, calculatePfAndEsic, usesLegacyHra } from "../shared/payroll-utils";
 import type { ClientBranch } from "../shared/client-offices";
 import { employeeRowToInsert, type EmployeeSpreadsheetRow } from "../shared/employee-spreadsheet";
 import { 
@@ -2585,8 +2585,7 @@ export class DatabaseStorage implements IStorage {
       const overtimeRate = Math.round((dailyRate * 1.05) / 4 * 100) / 100;
       const overtimeAmount = Math.round(overtimeAmountSum);
       const grossWage = Math.round((basicWage + da + hra5 + fixedHra + overtimeAmount) * 100) / 100;
-      const pfDeduction = Math.round(grossWage * 0.12 * 100) / 100;
-      const esicDeduction = Math.round(grossWage * 0.0075 * 100) / 100;
+      const { pfDeduction, esicDeduction } = calculatePfAndEsic(basicWage, grossWage);
       const professionalTax = calculateProfessionalTax(grossWage, month, year);
       const lwf = (month === 6 || month === 12) ? 3 : 0;
       const totalDeduction = pfDeduction + esicDeduction + professionalTax + lwf;
