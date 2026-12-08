@@ -8,7 +8,7 @@ import { useLang } from '@/contexts/language-context';
 import type { Lang } from '@/lib/translations';
 
 // 'nomination-forms' added here so the menu stays open when you are on that page
-const labourWorksPaths = ['/employee-master', '/licence-agreements', '/muster-roll', '/salary', '/skill-wage-rates', '/shift-duty', '/registers', '/form-xiii', '/form-vi-a', '/bonus-return', '/half-yearly-return', '/leave-with-wages', '/epfo-esic', '/letterhead', '/ptax-report', '/nomination-forms'];
+const labourWorksPaths = ['/employee-master', '/licence-agreements', '/muster-roll', '/salary', '/salary-calculation-state-wise', '/skill-wage-rates', '/shift-duty', '/registers', '/form-xiii', '/form-vi-a', '/bonus-return', '/half-yearly-return', '/leave-with-wages', '/epfo-esic', '/letterhead', '/ptax-report', '/nomination-forms'];
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
@@ -106,6 +106,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     ...(user?.role === 'admin' ? [{ href: '/licence-agreements', label: 'Licence & Agreement', icon: FileText }] : []),
     { href: '/muster-roll', label: tr('musterRoll'), icon: CalendarDays },
     { href: '/salary', label: tr('salaryRegister'), icon: Wallet },
+    { href: '/salary-calculation-state-wise', label: 'Salary Calculation State Wise', icon: IndianRupee },
     ...(user?.role === 'admin' ? [{ href: '/skill-wage-rates', label: tr('baseWageRates'), icon: IndianRupee }] : []),
     ...(user?.role === 'admin' ? [{ href: '/shift-duty', label: tr('shiftDutyChart'), icon: CalendarDays }] : []),
     { href: '/registers', label: tr('registers'), icon: BookOpen },

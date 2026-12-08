@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Salary Calculation State Wise</title>
+<style>
+:root{--bg:#f4f7fb;--surf:#fff;--surf2:#f8fafc;--txt:#0f172a;--muted:#64748b;--bdr:#e2e8f0;--pri:#4f46e5;--pri-d:#3730a3;--rose:#e11d48;--em:#059669;--r:16px;--sh:0 8px 24px -6px rgba(15,23,42,.08)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--txt);line-height:1.45;padding-bottom:96px;-webkit-font-smoothing:antialiased}
+.hidden{display:none!important}
+.wrap{max-width:1280px;margin:0 auto;width:100%}
+header{background:linear-gradient(135deg,#1e1b4b 0%,#4338ca 52%,#7c3aed 100%);color:#fff;padding:20px 16px 58px}
+.h-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{width:44px;height:44px;border-radius:13px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;color:#fde047;flex-shrink:0}
+.b-title{font-size:21px;font-weight:800;letter-spacing:-.02em}
+.b-sub{font-size:12px;color:#e0e7ff;margin-top:2px}
+.badge{font-size:10.5px;font-weight:800;text-transform:uppercase;padding:3px 9px;border-radius:999px;display:inline-flex;align-items:center;gap:5px}
+.badge.client{background:#34d399;color:#064e3b}.badge.admin{background:#fbbf24;color:#451a03}
+.sync-pill{font-size:11px;font-weight:700;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.25);padding:3px 9px;border-radius:999px;display:inline-flex;align-items:center;gap:6px}
+.dot{width:7px;height:7px;border-radius:50%;background:#6ee7b7}.dot.spin{background:#fde047;animation:p 1s infinite}
+@keyframes p{0%,100%{opacity:1}50%{opacity:.25}}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 13px;border-radius:11px;border:1px solid transparent;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;transition:.15s}
+.btn:active{transform:scale(.97)}
+.btn-pri{background:var(--pri);color:#fff}.btn-pri:hover{background:var(--pri-d)}
+.btn-em{background:var(--em);color:#fff}.btn-em:hover{background:#047857}
+.btn-rose{background:var(--rose);color:#fff}.btn-rose:hover{background:#be123c}
+.btn-amb{background:#fbbf24;color:#1e1b4b}.btn-amb:hover{background:#f59e0b}
+.btn-pur{background:#7c3aed;color:#fff}.btn-pur:hover{background:#6d28d9}
+.btn-lt{background:#fff;color:var(--txt);border-color:var(--bdr)}.btn-lt:hover{background:#f1f5f9}
+.btn-gd{background:rgba(255,255,255,.13);color:#fff;border-color:rgba(255,255,255,.24)}.btn-gd:hover{background:rgba(255,255,255,.22)}
+.btn-sm{padding:7px 11px;font-size:12px;border-radius:9px}
+.h-acts{display:flex;flex-wrap:wrap;gap:7px}
+main{margin-top:-38px;padding:0 16px;position:relative;z-index:2}
+.card{background:var(--surf);border-radius:18px;border:1px solid var(--bdr);box-shadow:var(--sh);margin-bottom:18px}
+/* Admin Bar */
+.admin-bar{background:#0f172a;color:#fff;border-radius:16px;padding:14px 16px;margin-bottom:16px;border:1px solid rgba(99,102,241,.45);display:flex;flex-direction:column;gap:11px}
+.ab-top,.ab-stat,.rev-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.ab-stat{padding-top:10px;border-top:1px dashed rgba(255,255,255,.18)}
+.seg{display:inline-flex;background:rgba(255,255,255,.1);padding:3px;border-radius:9px;gap:3px}
+.seg button{border:none;background:transparent;color:#cbd5e1;padding:5px 9px;border-radius:7px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit}
+.seg button.active{background:#10b981;color:#fff}
+.chk{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.1);padding:5px 10px;border-radius:9px;font-size:12px;font-weight:600;cursor:pointer}
+.sel-d{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.22);border-radius:9px;padding:5px 9px;font-size:12px;font-weight:700;font-family:inherit}
+.sel-d option{background:#0f172a;color:#fff}
+.rev-bar{background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.32);border-radius:11px;padding:8px 12px;font-size:12px;color:#fef3c7}
+/* Controls */
+.ctrl-pad{padding:16px}
+.ctrl-grid{display:grid;grid-template-columns:repeat(12,1fr);gap:12px;align-items:end}
+.c-st{grid-column:span 5;position:relative}.c-du{grid-column:span 4}.c-si{grid-column:span 3}
+@media(max-width:860px){.c-st,.c-du,.c-si{grid-column:span 12}}
+.lbl{display:block;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-bottom:6px}
+.st-btn{width:100%;display:flex;align-items:center;justify-content:space-between;padding:9px 12px;background:var(--surf2);border:2px solid #e0e7ff;border-radius:13px;cursor:pointer;text-align:left;font-family:inherit}
+.st-btn:hover{border-color:var(--pri)}
+.st-code{width:34px;height:34px;border-radius:10px;background:var(--pri);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;flex-shrink:0}
+.st-menu{position:absolute;left:0;right:0;top:calc(100% + 5px);background:#fff;border:1px solid var(--bdr);border-radius:14px;box-shadow:0 16px 36px rgba(15,23,42,.15);z-index:40;overflow:hidden}
+.st-list{max-height:260px;overflow-y:auto;padding:5px}
+.st-opt{width:100%;display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border:none;background:transparent;border-radius:9px;cursor:pointer;font-family:inherit;font-size:13px;text-align:left}
+.st-opt:hover{background:#f1f5f9}.st-opt.active{background:#eef2ff;color:var(--pri-d);font-weight:700}
+.duty-box{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#f1f5f9;padding:4px;border-radius:13px;border:1px solid var(--bdr)}
+.duty-box button{padding:10px 8px;border:none;border-radius:10px;font-size:12.5px;font-weight:700;cursor:pointer;background:transparent;color:#475569;font-family:inherit}
+.duty-box button.active{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff}
+.inp{width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;font-weight:600;font-family:inherit;outline:none;background:#fff}
+.inp:focus{border-color:var(--pri);box-shadow:0 0 0 3px rgba(79,70,229,.12)}
+.pills{margin-top:12px;padding-top:10px;border-top:1px solid #f1f5f9;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.pill{border:1px solid var(--bdr);background:var(--surf2);color:#334155;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
+.pill.active{background:var(--pri);color:#fff;border-color:var(--pri)}
+/* Banner */
+.banner{padding:14px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:11px;font-weight:700;padding:4px 9px;border-radius:9px;border:1px solid}
+.ch-g{background:#ecfdf5;color:#065f46;border-color:#a7f3d0}.ch-b{background:#eff6ff;color:#1e40af;border-color:#bfdbfe}
+.ch-r{background:#fff1f2;color:#9f1239;border-color:#fecdd3}.ch-a{background:#fffbeb;color:#92400e;border-color:#fde68a}
+.ch-t{background:#f0fdfa;color:#115e59;border-color:#99f6e4}.ch-x{background:#f1f5f9;color:#64748b;border-color:#e2e8f0}
+/* 4 Skill Cards */
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin-bottom:20px}
+@media(max-width:1100px){.cards{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){.cards{grid-template-columns:1fr}}
+.scard{background:#fff;border-radius:18px;overflow:hidden;border:1px solid var(--bdr);box-shadow:var(--sh);display:flex;flex-direction:column}
+.sh{padding:14px 15px;color:#fff}
+.c0{background:linear-gradient(135deg,#2563eb,#4f46e5)}.c1{background:linear-gradient(135deg,#0d9488,#059669)}
+.c2{background:linear-gradient(135deg,#d97706,#ea580c)}.c3{background:linear-gradient(135deg,#7c3aed,#db2777)}
+.sb{padding:14px 15px;flex:1;display:flex;flex-direction:column;gap:10px}
+.li{display:flex;justify-content:space-between;font-size:12.5px;padding:1.5px 0}
+.li span:first-child{color:#475569}.li span:last-child{font-weight:700}
+.na{font-size:10.5px;background:#f1f5f9;color:#64748b;padding:1px 6px;border-radius:5px;font-weight:600}
+.gross{display:flex;justify-content:space-between;padding-top:6px;border-top:1px dashed #cbd5e1;font-weight:800;font-size:13.5px}
+.ded{background:#fff1f2;border:1px solid #ffe4e6;border-radius:11px;padding:9px 11px}
+.ded .li span:last-child{color:var(--rose)}
+.net{border-radius:12px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;border:1px solid}
+.n0{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}.n1{background:#f0fdfa;border-color:#99f6e4;color:#0f766e}
+.n2{background:#fffbeb;border-color:#fde68a;color:#b45309}.n3{background:#faf5ff;border-color:#e9d5ff;color:#7e22ce}
+.sf{background:#0f172a;color:#fff;padding:11px 15px;display:flex;justify-content:space-between;align-items:center}
+/* Manpower Calculator */
+.mp-h{background:linear-gradient(135deg,#0f172a 0%,#312e81 55%,#4f46e5 100%);color:#fff;padding:15px 16px;border-radius:18px 18px 0 0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
+.mp-acts{display:flex;flex-wrap:wrap;gap:7px}
+@media(max-width:640px){.mp-acts{display:grid;grid-template-columns:1fr 1fr;width:100%}.mp-acts .btn{width:100%;font-size:11.5px;padding:8px 6px}}
+.mp-b{padding:16px;display:grid;grid-template-columns:1.35fr 1fr;gap:16px;align-items:start}
+@media(max-width:920px){.mp-b{grid-template-columns:1fr}}
+.mp-row{display:grid;grid-template-columns:1.3fr 1fr auto 1fr;gap:10px;align-items:center;padding:11px 13px;background:var(--surf2);border:1px solid var(--bdr);border-radius:13px;border-left:5px solid var(--pri);margin-bottom:9px}
+.mp-row.b0{border-left-color:#2563eb}.mp-row.b1{border-left-color:#0d9488}.mp-row.b2{border-left-color:#d97706}.mp-row.b3{border-left-color:#7c3aed}
+@media(max-width:600px){.mp-row{grid-template-columns:1fr auto}.mp-meta{display:none}}
+.step{display:inline-flex;align-items:center;gap:3px;background:#fff;border:1px solid #cbd5e1;border-radius:9px;padding:2px}
+.step button{width:30px;height:30px;border:none;border-radius:7px;background:#eef2ff;color:var(--pri-d);font-size:17px;font-weight:800;cursor:pointer}
+.step button:hover{background:var(--pri);color:#fff}
+.step input{width:46px;text-align:center;border:none;outline:none;font-size:14px;font-weight:800;font-family:inherit}
+.sc-bar{padding:12px;background:var(--surf2);border:1px solid var(--bdr);border-radius:13px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}
+.mp-sum{background:linear-gradient(160deg,#0f172a,#1e1b4b);color:#fff;border-radius:15px;padding:16px;display:flex;flex-direction:column;gap:9px}
+.ms-r{display:flex;justify-content:space-between;font-size:13px;color:#cbd5e1}.ms-r strong{color:#fff}
+.ms-div{border-top:1px dashed rgba(255,255,255,.2)}
+.ms-grand{background:rgba(255,255,255,.1);border:1px solid rgba(253,224,71,.35);border-radius:11px;padding:11px 13px;display:flex;justify-content:space-between;align-items:center}
+/* Table */
+.tbl-h{background:linear-gradient(90deg,#0f172a,#1e1b4b);color:#fff;padding:14px 16px;border-radius:18px 18px 0 0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.tbl-w{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{padding:9px 14px;border-bottom:1px solid #f1f5f9;text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{background:#f8fafc;font-size:10.5px;font-weight:800;text-transform:uppercase;color:#475569}
+td{font-weight:600}
+tr.rg{background:#eef2ff}tr.rg td{font-weight:800;color:#312e81}
+tr.rn{background:#ecfdf5}tr.rn td{font-weight:800;color:#065f46;font-size:13.5px}
+tr.rc{background:#0f172a}tr.rc td{font-weight:800;color:#fde047;font-size:13.5px;border:none}
+tr.rs{background:#f8fafc}
+.tr-r{color:var(--rose)}.tr-m{color:#94a3b8;font-weight:500}
+/* Modals */
+.mb{position:fixed;inset:0;background:rgba(15,23,42,.65);backdrop-filter:blur(3px);z-index:100;display:flex;align-items:center;justify-content:center;padding:14px}
+.mbox{background:#fff;border-radius:20px;width:100%;max-width:680px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 44px rgba(0,0,0,.22)}
+.mbox.sm{max-width:390px}
+.mh{padding:14px 18px;color:#fff;background:linear-gradient(135deg,#312e81,#4f46e5);display:flex;justify-content:space-between;align-items:center}
+.mh.amb{background:linear-gradient(135deg,#d97706,#ea580c)}.mh.pur{background:linear-gradient(135deg,#7c3aed,#4f46e5)}
+.mc{width:30px;height:30px;border-radius:50%;border:none;background:rgba(255,255,255,.2);color:#fff;font-size:18px;cursor:pointer}
+.mbody{padding:18px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
+.mfoot{padding:12px 18px;background:#f8fafc;border-top:1px solid var(--bdr);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.fg2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.fg3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px}
+@media(max-width:600px){.fg2,.fg3{grid-template-columns:1fr}}
+.pin-in{text-align:center;font-size:22px;letter-spacing:.4em;font-weight:800;padding:11px}
+.ibox{background:#fffbeb;border:1px solid #fde68a;color:#92400e;padding:9px 11px;border-radius:11px;font-size:12px;font-weight:600}
+.err{color:var(--rose);font-size:12px;font-weight:700;text-align:center}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;background:#f1f5f9;padding:4px;border-radius:11px}
+.tabs button{border:none;background:transparent;padding:7px;border-radius:8px;font-size:12px;font-weight:800;color:#475569;cursor:pointer;font-family:inherit}
+.tabs button.active{background:#fff;color:var(--pri-d);box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.log-i{display:flex;justify-content:space-between;align-items:center;font-size:11.5px;padding:6px 9px;background:#f8fafc;border:1px solid var(--bdr);border-radius:8px;margin-bottom:5px}
+.p-card{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;background:#f8fafc;border:1px solid var(--bdr);border-radius:11px;text-decoration:none;color:var(--txt);font-size:12.5px;font-weight:700}
+.p-card:hover{border-color:var(--pri);background:#eef2ff}
+.toast-w{position:fixed;bottom:18px;right:18px;z-index:200;display:flex;flex-direction:column;gap:7px}
+.toast{padding:11px 15px;border-radius:11px;color:#fff;font-size:12.5px;font-weight:700;box-shadow:0 10px 24px rgba(0,0,0,.18)}
+.toast.ok{background:var(--em)}.toast.info{background:var(--pri)}.toast.err{background:var(--rose)}.toast.warn{background:#d97706}
+@media print{
+  @page{size:A4 landscape;margin:8mm}
+  body{background:#fff!important;padding:0!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .no-p,.cards,.ctrl-card,.admin-bar,.toast-w,.mb,.p-hide-empty,.z-row,.p-hide-col{display:none!important}
+  header{padding:12px 14px 14px!important}
+  main{margin-top:8px!important;padding:0!important}
+  th,td{padding:5px 9px!important;font-size:11px!important}
+  .mp-b{grid-template-columns:1.2fr 1fr!important;padding:10px!important}
+}
+</style>
+</head>
+<body>
+<div id="toastW" class="toast-w no-p"></div>
+
+<header>
+  <div class="wrap h-row">
+    <div class="brand">
+      <div class="logo">₹</div>
+      <div>
+        <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+          <h1 class="b-title">Salary Calculation State Wise</h1>
+          <span id="modeBadge" class="badge client">Client View</span>
+          <span id="syncPill" class="sync-pill hidden no-p"><span id="syncDot" class="dot"></span><span id="syncTxt">Auto-Sync Active</span></span>
+        </div>
+        <div class="b-sub">All-India Minimum Wage, Statutory &amp; Manpower Costing Calculator — 28 States &amp; 8 UTs</div>
+      </div>
+    </div>
+    <div class="h-acts no-p">
+      <button id="bCsvH" class="btn btn-pur btn-sm">📄 Export CSV (Formulas)</button>
+      <button id="bPdfH" class="btn btn-rose btn-sm">📑 Export PDF</button>
+      <button id="bPrtH" class="btn btn-em btn-sm">🖨️ Print A4</button>
+      <button id="bAdmIn" class="btn btn-amb btn-sm">🔒 Admin Panel</button>
+      <button id="bAdmOut" class="btn btn-rose btn-sm hidden">↩️ Back to Client View</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- ADMIN TOOLBAR -->
+  <section id="adminBar" class="admin-bar hidden no-p">
+    <div class="ab-top">
+      <div>
+        <div style="font-size:12.5px;font-weight:800;color:#fbbf24;text-transform:uppercase">🛡️ Admin Mode Active</div>
+        <div style="font-size:11px;color:#cbd5e1">Rate, site &amp; statutory changes auto-sync to Client View.</div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">
+        <button id="bEditSt" class="btn btn-pri btn-sm">✏️ Edit State Rates</button>
+        <button id="bSites" class="btn btn-pur btn-sm">🏢 Manage Sites</button>
+        <button id="bSync" class="btn btn-amb btn-sm">🔄 Live Sync</button>
+        <button id="bChPin" class="btn btn-gd btn-sm">🔑 Change PIN</button>
+      </div>
+    </div>
+    <div class="ab-stat">
+      <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+        <span style="font-size:11px;font-weight:700;color:#cbd5e1;text-transform:uppercase">Leave Wages:</span>
+        <div class="seg">
+          <button id="lw5" class="active">5% Std</button>
+          <button id="lw481">4.81% (15d)</button>
+          <button id="lw0">Off</button>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+        <label class="chk"><input type="checkbox" id="cPfCap" checked> PF ₹15k Cap</label>
+        <label class="chk"><input type="checkbox" id="cBonus" checked> Bonus 8.33%</label>
+        <span style="font-size:11px;font-weight:700;color:#cbd5e1">HRA:</span>
+        <select id="sHraOv" class="sel-d">
+          <option value="default">State Default</option><option value="5">Force 5%</option><option value="10">Force 10%</option><option value="0">Force 0%</option>
+        </select>
+      </div>
+    </div>
+    <div class="rev-bar">
+      <div><strong style="color:#fde047">📅 VDA Revision Cycle:</strong> <span id="revCyc"></span> <span id="revDays" style="background:#fbbf24;color:#451a03;font-weight:800;font-size:11px;padding:2px 7px;border-radius:999px;margin-left:5px"></span></div>
+      <button id="bPortals" class="btn btn-gd btn-sm">🌐 Official Labour Portals</button>
+    </div>
+  </section>
+
+  <!-- CONTROLS -->
+  <section class="card ctrl-pad ctrl-card no-p">
+    <div class="ctrl-grid">
+      <div class="c-st">
+        <label class="lbl">Select State / Union Territory (36)</label>
+        <button id="stBtn" class="st-btn" type="button">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0">
+            <span id="stCode" class="st-code">WB</span>
+            <div style="min-width:0">
+              <div id="stName" style="font-size:14.5px;font-weight:800">West Bengal</div>
+              <div id="stZone" style="font-size:11px;color:var(--muted)">Zone A (Jul–Dec 2026)</div>
+            </div>
+          </div>
+          <span style="color:#64748b">▼</span>
+        </button>
+        <div id="stMenu" class="st-menu hidden">
+          <div style="padding:8px;border-bottom:1px solid var(--bdr);background:var(--surf2)">
+            <input id="stSearch" class="inp" placeholder="Search any Indian State or UT...">
+          </div>
+          <div id="stList" class="st-list"></div>
+        </div>
+      </div>
+      <div class="c-du">
+        <label class="lbl">Duty Days Basis</label>
+        <div class="duty-box">
+          <button id="d26" class="active">26 Days (Standard)</button>
+          <button id="d30">30 Days (Full Month)</button>
+        </div>
+      </div>
+      <div id="siteCol" class="c-si hidden">
+        <label class="lbl">Site / Client Profile</label>
+        <select id="siteSel" class="inp"><option value="">State Default (Standard)</option></select>
+      </div>
+    </div>
+    <div class="pills">
+      <span style="font-size:10.5px;font-weight:800;text-transform:uppercase;color:#94a3b8">Quick:</span>
+      <div id="qPills" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+    </div>
+  </section>
+
+  <!-- INFO BANNER -->
+  <section class="card banner">
+    <div>
+      <div style="font-size:17px;font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span id="bState">West Bengal</span>
+        <span id="bSite" class="chip ch-b hidden"></span>
+      </div>
+      <div id="bSub" style="font-size:12px;color:var(--muted);margin-top:2px"></div>
+    </div>
+    <div id="bChips" class="chips"></div>
+  </section>
+
+  <!-- 4 SKILL CARDS -->
+  <section id="cardsGrid" class="cards"></section>
+
+  <!-- MANPOWER CALCULATOR -->
+  <section id="mpSec" class="card p-hide-empty">
+    <div class="mp-h">
+      <div>
+        <h2 style="font-size:16px;font-weight:800">Manpower Cost &amp; Service Charge Calculator</h2>
+        <div style="font-size:11.5px;color:#e0e7ff">Enter headcount per skill &amp; service charge % — 0-count categories auto-hide in reports</div>
+      </div>
+      <div class="mp-acts no-p">
+        <button id="bMpCsv" class="btn btn-pur btn-sm">📄 Quotation CSV</button>
+        <button id="bMpPdf" class="btn btn-rose btn-sm">📑 Quotation PDF</button>
+        <button id="bMpPrt" class="btn btn-em btn-sm">🖨️ Print A4</button>
+        <button id="bMpRst" class="btn btn-gd btn-sm">↺ Reset Counts</button>
+      </div>
+    </div>
+    <div class="mp-b">
+      <div>
+        <div id="mpPill" class="no-p" style="font-size:11.5px;font-weight:700;color:#3730a3;background:#eef2ff;border:1px solid #c7d2fe;padding:6px 11px;border-radius:10px;margin-bottom:10px"></div>
+        <div id="mpRows"></div>
+        <div class="sc-bar no-p">
+          <div>
+            <div class="lbl" style="margin-bottom:5px">Service Charge %</div>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
+              <button class="pill sc-p" data-sc="7">7%</button>
+              <button class="pill sc-p" data-sc="8">8%</button>
+              <button class="pill sc-p active" data-sc="10">10%</button>
+              <button class="pill sc-p" data-sc="12">12%</button>
+              <span style="font-size:11px;font-weight:700;color:#64748b;margin-left:3px">Custom:</span>
+              <input id="scCust" type="number" class="inp" style="width:66px;padding:5px 7px;text-align:center" min="0" max="100" step="0.5" value="10">
+              <span style="font-weight:800;font-size:12px">%</span>
+            </div>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:7px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:6px 11px;border-radius:9px;font-size:12px;font-weight:800;cursor:pointer">
+            <input type="checkbox" id="cGst"> Add GST (18%)
+          </label>
+        </div>
+      </div>
+      <div class="mp-sum">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span style="font-size:11.5px;font-weight:800;text-transform:uppercase;color:#a5b4fc">Billing Summary</span>
+          <span id="mpStaff" style="font-size:12px;font-weight:800;background:rgba(255,255,255,.14);padding:2px 9px;border-radius:999px">0 Staff</span>
+        </div>
+        <div id="mpItems" class="hidden" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;gap:5px"></div>
+        <div class="ms-div"></div>
+        <div class="ms-r"><span>Manpower Sub-Total (CTC)</span><strong id="mpSub">₹0</strong></div>
+        <div class="ms-r"><span id="mpScL">Service Charge (@ 10%)</span><strong id="mpScV">₹0</strong></div>
+        <div class="ms-r"><span>Total Before GST</span><strong id="mpPreG">₹0</strong></div>
+        <div id="mpGstR" class="ms-r hidden"><span>GST (18%)</span><strong id="mpGstV">₹0</strong></div>
+        <div class="ms-div"></div>
+        <div class="ms-grand">
+          <div>
+            <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;color:#fde68a">Grand Total Monthly Cost</div>
+            <div id="mpDayAvg" style="font-size:11px;color:#cbd5e1;margin-top:2px">Avg. Per Day: ₹0</div>
+          </div>
+          <div id="mpGrand" style="font-size:21px;font-weight:800;color:#fde047">₹0</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- COMPARISON TABLE -->
+  <section class="card">
+    <div class="tbl-h">
+      <div>
+        <h2 style="font-size:15.5px;font-weight:800">Side-by-Side Salary, Statutory &amp; CTC Matrix</h2>
+        <div id="tblSub" style="font-size:11.5px;color:#cbd5e1"></div>
+      </div>
+      <span style="font-size:11px;font-weight:700;background:rgba(255,255,255,.12);padding:4px 10px;border-radius:999px">INR (₹)</span>
+    </div>
+    <div class="tbl-w">
+      <table>
+        <thead>
+          <tr>
+            <th>Salary &amp; Statutory Component</th>
+            <th id="th0" style="color:#1d4ed8">1. Unskilled</th>
+            <th id="th1" style="color:#0f766e">2. Semi-Skilled</th>
+            <th id="th2" style="color:#b45309">3. Skilled</th>
+            <th id="th3" style="color:#7e22ce">4. Highly Skilled</th>
+          </tr>
+        </thead>
+        <tbody id="cmpBody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<!-- MODAL: PIN LOGIN -->
+<div id="mPin" class="mb hidden no-p"><div class="mbox sm">
+  <div class="mh"><div><strong>Admin Panel Access</strong><div style="font-size:11px;color:#e0e7ff">Enter encrypted Admin PIN</div></div><button class="mc" data-x="mPin">&times;</button></div>
+  <form id="fPin" class="mbody">
+    <div id="pinHint" class="ibox">Default PIN for first login is <strong>1234</strong>.</div>
+    <input id="inPin" type="password" class="inp pin-in" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="off">
+    <div id="pinErr" class="err hidden"></div>
+    <button type="submit" class="btn btn-pri" style="width:100%">Unlock Admin Panel</button>
+  </form>
+</div></div>
+
+<!-- MODAL: CHANGE PIN -->
+<div id="mChPin" class="mb hidden no-p"><div class="mbox sm">
+  <div class="mh amb"><div><strong>Change Admin PIN</strong><div style="font-size:11px;color:#fef3c7">Salted SHA-256 hash — never stored plaintext</div></div><button id="xChPin" class="mc" data-x="mChPin">&times;</button></div>
+  <form id="fChPin" class="mbody">
+    <div id="firstPinMsg" class="ibox hidden">First login! Set a new 4–8 digit PIN to secure Admin Panel.</div>
+    <div><label class="lbl">New PIN (4–8 digits)</label><input id="nPin1" type="password" class="inp pin-in" inputmode="numeric" maxlength="8" placeholder="••••"></div>
+    <div><label class="lbl">Confirm New PIN</label><input id="nPin2" type="password" class="inp pin-in" inputmode="numeric" maxlength="8" placeholder="••••"></div>
+    <div id="chPinErr" class="err hidden"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button type="button" id="cChPin" class="btn btn-lt btn-sm" data-x="mChPin">Cancel</button>
+      <button type="submit" class="btn btn-pri btn-sm">Encrypt &amp; Save PIN</button>
+    </div>
+  </form>
+</div></div>
+
+<!-- MODAL: EDIT STATE RATES -->
+<div id="mEdit" class="mb hidden no-p"><div class="mbox">
+  <div class="mh"><div><strong>Edit State Rates: <span id="eTitle"></span></strong><div style="font-size:11px;color:#e0e7ff">26-Day Base Basic, DA &amp; Statutory Flags</div></div><button class="mc" data-x="mEdit">&times;</button></div>
+  <div class="mbody">
+    <div class="fg2">
+      <label style="font-size:12.5px;font-weight:700"><input type="checkbox" id="eDa"> Separate DA Applicable</label>
+      <label style="font-size:12.5px;font-weight:700"><input type="checkbox" id="ePtx"> State PTX Slab Applicable</label>
+      <div style="display:flex;align-items:center;gap:7px"><label style="font-size:12.5px;font-weight:700"><input type="checkbox" id="eHra"> HRA %:</label><input id="eHraP" type="number" class="inp" style="width:76px" min="0" max="50" step="0.5"></div>
+      <div style="display:flex;align-items:center;gap:7px"><label style="font-size:12px;font-weight:700">Special Allow:</label><input id="eSpec" type="number" class="inp" style="width:90px" min="0"></div>
+    </div>
+    <div class="fg3" style="background:#f8fafc;padding:9px;border-radius:10px;border:1px solid var(--bdr)">
+      <label style="font-size:12px;font-weight:700;align-self:center"><input type="checkbox" id="eLwf"> LWF Active</label>
+      <div><label class="lbl">LWF Emp / Empr</label><div style="display:flex;gap:5px"><input id="eLwfE" type="number" class="inp" step="0.01"><input id="eLwfR" type="number" class="inp" step="0.01"></div></div>
+      <div><label class="lbl">LWF Note</label><input id="eLwfN" class="inp"></div>
+    </div>
+    <div id="eRows" style="display:flex;flex-direction:column;gap:7px"></div>
+  </div>
+  <div class="mfoot">
+    <button id="bRstSt" class="btn btn-rose btn-sm">Reset State Default</button>
+    <div style="display:flex;gap:7px"><button class="btn btn-lt btn-sm" data-x="mEdit">Cancel</button><button id="bSavSt" class="btn btn-pri btn-sm">Save &amp; Apply</button></div>
+  </div>
+</div></div>
+
+<!-- MODAL: MANAGE SITES -->
+<div id="mSites" class="mb hidden no-p"><div class="mbox">
+  <div class="mh pur"><div><strong>Site / Client Profiles: <span id="siStName"></span></strong><div style="font-size:11px;color:#ede9fe">Custom site overrides under this state</div></div><button class="mc" data-x="mSites">&times;</button></div>
+  <div class="mbody">
+    <div style="display:flex;justify-content:space-between;align-items:center"><strong style="font-size:12px;color:#64748b">SAVED SITES</strong><button id="bNewSi" class="btn btn-pri btn-sm">+ New Site</button></div>
+    <div id="siList" style="display:flex;flex-direction:column;gap:7px"></div>
+    <hr style="border:none;border-top:1px dashed var(--bdr)">
+    <div id="siFT" style="font-size:12.5px;font-weight:800;color:var(--pri-d)">Add New Site</div>
+    <input type="hidden" id="siId">
+    <div class="fg3">
+      <div><label class="lbl">Site Name</label><input id="siName" class="inp" placeholder="e.g. Salt Lake Canteen"></div>
+      <div><label class="lbl">Site HRA %</label><input id="siHra" type="number" class="inp" min="0" max="50" step="0.5" value="0"></div>
+      <div><label class="lbl">Special Allow (26d)</label><input id="siSpec" type="number" class="inp" min="0" value="0"></div>
+    </div>
+    <div style="display:flex;gap:14px">
+      <label style="font-size:12px;font-weight:700"><input type="checkbox" id="siPtx" checked> PTX Applicable</label>
+      <label style="font-size:12px;font-weight:700"><input type="checkbox" id="siLwf" checked> LWF Applicable</label>
+    </div>
+    <div id="siRates" style="display:flex;flex-direction:column;gap:7px"></div>
+  </div>
+  <div class="mfoot"><button class="btn btn-lt btn-sm" data-x="mSites">Close</button><button id="bSavSi" class="btn btn-pur btn-sm">Save Site Profile</button></div>
+</div></div>
+
+<!-- MODAL: LIVE SYNC -->
+<div id="mSync" class="mb hidden no-p"><div class="mbox">
+  <div class="mh amb"><div><strong>Smart Auto-Sync &amp; Future Rate Engine</strong><div id="syLast" style="font-size:11px;color:#fef3c7">Not yet synced</div></div><button class="mc" data-x="mSync">&times;</button></div>
+  <div class="mbody">
+    <div class="tabs">
+      <button id="tCloud" class="active">Auto-Sync &amp; Cloud URL</button>
+      <button id="tBulk">Quick Bulk Update (Paste)</button>
+    </div>
+    <div id="pCloud" style="display:flex;flex-direction:column;gap:10px">
+      <div class="ibox">Publish Google Sheet as <strong>CSV</strong> or host a <strong>JSON</strong> file. Clients auto-sync silently with offline fallback.</div>
+      <div><label class="lbl">Master Sync URL (Google Sheet CSV / Cloud JSON)</label><input id="syUrl" type="url" class="inp" placeholder="https://docs.google.com/spreadsheets/d/.../pub?output=csv"></div>
+      <div class="fg2">
+        <div><label class="lbl">Auto-Sync Frequency</label>
+          <select id="syFreq" class="inp"><option value="open">On App Open Only</option><option value="15">Every 15 Minutes</option><option value="60">Every 1 Hour</option><option value="360">Every 6 Hours</option><option value="1440">Daily (24 Hours)</option></select>
+        </div>
+        <div style="display:flex;flex-direction:column;justify-content:flex-end;gap:5px">
+          <label style="font-size:12px;font-weight:700"><input type="checkbox" id="syAuto" checked> Enable Auto-Sync Scheduler</label>
+          <label style="font-size:12px;font-weight:700"><input type="checkbox" id="sySilent" checked> Silent Auto-Sync in Client View</label>
+        </div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:7px">
+        <button id="bSyNow" class="btn btn-pri btn-sm">🔄 Save &amp; Sync Now</button>
+        <button id="bSyTpl" class="btn btn-em btn-sm">📥 Download Sheet Template (.csv)</button>
+      </div>
+      <div><label class="lbl">Sync History Log (Last 5)</label><div id="syLog"></div></div>
+      <hr style="border:none;border-top:1px dashed var(--bdr)">
+      <div style="display:flex;flex-wrap:wrap;gap:7px">
+        <button id="bExpJ" class="btn btn-lt btn-sm">Export JSON Backup</button>
+        <label class="btn btn-lt btn-sm" style="cursor:pointer">Import JSON Backup<input id="fImpJ" type="file" accept=".json" class="hidden"></label>
+        <button id="bFacRst" class="btn btn-rose btn-sm">Factory Reset All</button>
+      </div>
+    </div>
+    <div id="pBulk" class="hidden" style="display:flex;flex-direction:column;gap:10px">
+      <div class="ibox">Paste updated <strong>CSV rows</strong> (Sheet Template format) or a <strong>JSON backup</strong> to apply rates instantly.</div>
+      <textarea id="bulkIn" class="inp" style="min-height:130px;font-family:monospace;font-size:11.5px" placeholder="Code,State,Site,Unskilled_Basic,Unskilled_DA,..."></textarea>
+      <div style="display:flex;justify-content:flex-end;gap:7px"><button id="bBlkClr" class="btn btn-lt btn-sm">Clear</button><button id="bBlkApp" class="btn btn-pri btn-sm">Apply Bulk Update</button></div>
+    </div>
+  </div>
+  <div class="mfoot"><span style="font-size:11px;color:#64748b">Offline-safe cached rates remain active</span><button class="btn btn-lt btn-sm" data-x="mSync">Close</button></div>
+</div></div>
+
+<!-- MODAL: OFFICIAL PORTALS -->
+<div id="mPortals" class="mb hidden no-p"><div class="mbox">
+  <div class="mh"><div><strong>Official Minimum Wage &amp; VDA Portals</strong><div style="font-size:11px;color:#e0e7ff">Verify Apr 1 &amp; Oct 1 government notifications</div></div><button class="mc" data-x="mPortals">&times;</button></div>
+  <div class="mbody fg2">
+    <a class="p-card" href="https://clc.gov.in/clc/min-wages" target="_blank" rel="noopener"><span>Central Sphere (CLC India)</span><span>→</span></a>
+    <a class="p-card" href="https://wblc.gov.in/minimum-wages" target="_blank" rel="noopener"><span>West Bengal Labour Dept</span><span>→</span></a>
+    <a class="p-card" href="https://mahakamgar.maharashtra.gov.in/" target="_blank" rel="noopener"><span>Maharashtra Labour Dept</span><span>→</span></a>
+    <a class="p-card" href="https://labour.delhi.gov.in/" target="_blank" rel="noopener"><span>Delhi Labour Dept</span><span>→</span></a>
+    <a class="p-card" href="https://labour.karnataka.gov.in/" target="_blank" rel="noopener"><span>Karnataka Labour Dept</span><span>→</span></a>
+    <a class="p-card" href="https://labour.goa.gov.in/" target="_blank" rel="noopener"><span>Goa Labour Commissioner</span><span>→</span></a>
+    <a class="p-card" href="https://labour.sikkim.gov.in/" target="_blank" rel="noopener"><span>Sikkim Labour Dept</span><span>→</span></a>
+    <a class="p-card" href="https://labour.tn.gov.in/" target="_blank" rel="noopener"><span>Tamil Nadu Labour Dept</span><span>→</span></a>
+  </div>
+  <div class="mfoot"><span style="font-size:11px;color:#64748b">Opens official portals in new tab</span><button class="btn btn-lt btn-sm" data-x="mPortals">Close</button></div>
+</div></div>
+
+<script>
+(function(){
+"use strict";
+const $=id=>document.getElementById(id), mem={};
+const SS={get(k){try{return localStorage.getItem(k)}catch(e){return mem[k]||null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){mem[k]=String(v)}}};
+const K={ST:"scsw_st3",SI:"scsw_si3",SY:"scsw_sy3",CF:"scsw_cf3",PH:"scsw_ph3",PC:"scsw_pc3"};
+const SKILLS=["Unskilled","Semi-Skilled","Skilled","Highly Skilled"], QUICK=["WB","GA","SK","DL","MH","KA","TN","GJ"];
+
+// Compact Pure-JS SHA-256
+function sha256(s){
+  const rr=(n,x)=>(x>>>n)|(x<<(32-n));
+  const C=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  let H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19],b=[];
+  for(let i=0;i<s.length;i++){let c=s.charCodeAt(i);if(c<128)b.push(c);else if(c<2048)b.push(192|(c>>6),128|(c&63));else b.push(224|(c>>12),128|((c>>6)&63),128|(c&63))}
+  const bl=b.length*8;b.push(128);while(b.length%64!==56)b.push(0);
+  for(let i=7;i>=0;i--)b.push((bl/Math.pow(2,i*8))&255);
+  for(let i=0;i<b.length;i+=64){
+    const w=new Array(64);for(let j=0;j<16;j++)w[j]=(b[i+j*4]<<24)|(b[i+j*4+1]<<16)|(b[i+j*4+2]<<8)|b[i+j*4+3];
+    for(let j=16;j<64;j++){const s0=rr(7,w[j-15])^rr(18,w[j-15])^(w[j-15]>>>3),s1=rr(17,w[j-2])^rr(19,w[j-2])^(w[j-2]>>>10);w[j]=(w[j-16]+s0+w[j-7]+s1)|0}
+    let[a,b1,c,d,e,f,g,h]=H;
+    for(let j=0;j<64;j++){const S1=rr(6,e)^rr(11,e)^rr(25,e),ch=(e&f)^(~e&g),t1=(h+S1+ch+C[j]+w[j])|0,S0=rr(2,a)^rr(13,a)^rr(22,a),maj=(a&b1)^(a&c)^(b1&c),t2=(S0+maj)|0;h=g;g=f;f=e;e=(d+t1)|0;d=c;c=b1;b1=a;a=(t1+t2)|0}
+    H=[(H[0]+a)|0,(H[1]+b1)|0,(H[2]+c)|0,(H[3]+d)|0,(H[4]+e)|0,(H[5]+f)|0,(H[6]+g)|0,(H[7]+h)|0];
+  }
+  return H.map(x=>("00000000"+(x>>>0).toString(16)).slice(-8)).join("");
+}
+const hPin=p=>sha256("SCSW26::"+p), getPinH=()=>SS.get(K.PH)||hPin("1234"), pinChg=()=>SS.get(K.PC)==="1";
+
+// FY 2026-27 Verified PTX Slabs: [note, [[max,tax],...]]
+const PTX={
+  WB:["WB (w.e.f. 1 Oct 2026): ≤20k:0 | ≤30k:100 | ≤50k:140 | ≤1L:170 | >1L:208",[[20000,0],[30000,100],[50000,140],[100000,170],[1e9,208]]],
+  OD:["PTX Abolished w.e.f. 1 Apr 2026 (₹0)",[[1e9,0]]],
+  KA:["KA: <25k:0 | ≥25k:200/mo",[[24999,0],[1e9,200]]],
+  MH:["MH: ≤7.5k:0 | ≤10k:175 | >10k:200/mo",[[7500,0],[10000,175],[1e9,200]]],
+  GJ:["GJ: ≤12k:0 | >12k:200/mo",[[12000,0],[1e9,200]]],
+  TN:["TN (Mo Eq): ≤3.5k:0 | ≤5k:30 | ≤7.5k:71 | ≤10k:155 | ≤12.5k:171 | >12.5k:208",[[3500,0],[5000,30],[7500,71],[10000,155],[12500,171],[1e9,208]]],
+  SK:["SK: ≤20k:0 | ≤30k:125 | ≤40k:150 | >40k:200",[[20000,0],[30000,125],[40000,150],[1e9,200]]],
+  AS:["AS: <15k:0 | <25k:180 | ≥25k:208",[[14999,0],[24999,180],[1e9,208]]],
+  AP:["AP: ≤15k:0 | ≤20k:150 | >20k:200",[[15000,0],[20000,150],[1e9,200]]],
+  TS:["TS: ≤15k:0 | ≤20k:150 | >20k:200",[[15000,0],[20000,150],[1e9,200]]],
+  MP:["MP: ≤18,750:0 | ≤25k:125 | >25k:208",[[18750,0],[25000,125],[1e9,208]]],
+  BR:["BR: ≤25k:0 | ≤41.6k:83 | ≤83.3k:167 | >83.3k:208",[[25000,0],[41666,83],[83333,167],[1e9,208]]],
+  KL:["KL (Mo Eq): ≤1,999:0 | 2k–20.8k:20–167 | >20.8k:208",[[1999,0],[2999,20],[4999,30],[7499,50],[9999,75],[12499,100],[16666,125],[20833,167],[1e9,208]]],
+  JH:["JH: ≤25k:0 | ≤41.6k:100 | ≤66.6k:150 | ≤83.3k:175 | >83.3k:208",[[25000,0],[41666,100],[66666,150],[83333,175],[1e9,208]]],
+  CG:["CG: ≤15k:0 | ≤25k:125 | >25k:208",[[15000,0],[25000,125],[1e9,208]]],
+  TR:["TR: ≤7.5k:0 | ≤15k:150 | >15k:208",[[7500,0],[15000,150],[1e9,208]]],
+  ML:["ML: ≤4,166:0 | ≤12.5k:62–125 | >12.5k:208",[[4166,0],[8333,62],[12500,125],[1e9,208]]],
+  MN:["MN: ≤4,166:0 | ≤10.4k:100–167 | >10.4k:208",[[4166,0],[6250,100],[10416,167],[1e9,208]]],
+  MZ:["MZ: ≤5k:0 | ≤15k:75–180 | >15k:208",[[5000,0],[8000,75],[10000,120],[15000,180],[1e9,208]]],
+  NL:["NL: ≤4k:0 | ≤12k:35–120 | >12k:208",[[4000,0],[7000,35],[9000,75],[12000,120],[1e9,208]]],
+  PY:["PY: ≤16.6k:0 | ≤33.3k:42–125 | >33.3k:208",[[16666,0],[25000,42],[33333,125],[1e9,208]]]
+};
+const calcPTX=(c,g)=>{const p=PTX[c];if(!p)return 0;for(const[m,t]of p[1])if(g<=m)return t;return 0};
+const ptxNote=(c,on)=>PTX[c]?PTX[c][0]:(on?"State PTX Active":"N/A (₹0)");
+const ptxFml=(c,ref,on)=>{if(!on||!PTX[c]||PTX[c][1].length<=1)return 0;const s=PTX[c][1];let e=String(s[s.length-1][1]);for(let i=s.length-2;i>=0;i--)e=`IF(${ref}<=${s[i][0]},${s[i][1]},${e})`;return"="+e};
+
+// Compact 36 States/UTs Tuple Table: [code,name,type,zone,daOn,hraOn,hra%,ptxOn,lwfOn,lwfE,lwfR,lwfNote,[uB,uD,sB,sD,kB,kD,hB,hD]]
+const RAW=[
+["WB","West Bengal","State","Zone A (Jul–Dec 2026)",1,1,5,1,1,0.5,2.5,"Half-Yearly",[9240,1880,10164,2070,11181,2276,12299,2503]],
+["GA","Goa","State","Statewide (Apr 2026)",1,0,0,0,1,10,30,"Half-Yearly",[12610,3380,13650,3380,15080,3380,16380,3380]],
+["SK","Sikkim","State","Statewide (2026)",0,0,0,1,0,0,0,"N/A",[13000,0,13520,0,14300,0,15210,0]],
+["DL","Delhi","UT","NCT of Delhi",1,0,0,0,1,0.13,0.38,"Half-Yearly",[16506,2040,18187,2190,20019,2350,21950,2550]],
+["MH","Maharashtra","State","Zone I (Mumbai/Pune)",1,1,5,1,1,4.17,12.5,"Half-Yearly",[11800,3950,12750,3950,13700,3950,15100,3950]],
+["KA","Karnataka","State","Zone I (Bengaluru)",1,1,5,1,1,1.67,3.33,"Yearly",[13520,3840,14560,3840,15860,3840,17420,3840]],
+["TN","Tamil Nadu","State","Zone A (Chennai)",1,0,0,1,1,1.67,3.33,"Yearly",[9840,3920,10650,3920,11680,3920,12950,3920]],
+["GJ","Gujarat","State","Zone I (Ahmedabad)",1,0,0,1,1,1,2,"Half-Yearly",[11752,1680,12038,1680,12350,1680,13100,1680]],
+["AP","Andhra Pradesh","State","Zone I",1,0,0,1,1,2.5,5.83,"Yearly",[10850,2350,11900,2350,13200,2350,14800,2350]],
+["AR","Arunachal Pradesh","State","Area I",0,0,0,0,0,0,0,"N/A",[11100,0,12150,0,13200,0,14500,0]],
+["AS","Assam","State","Statewide",1,0,0,1,0,0,0,"N/A",[10380,1280,11650,1410,13250,1560,15100,1720]],
+["BR","Bihar","State","Statewide",1,0,0,1,0,0,0,"N/A",[10660,1340,11102,1390,13494,1620,16484,1850]],
+["CG","Chhattisgarh","State","Zone A (Raipur)",1,0,0,1,1,2.5,7.5,"Half-Yearly",[9300,1860,9950,1940,10750,2060,11650,2180]],
+["HR","Haryana","State","Statewide (Gurugram)",1,1,5,0,1,31,62,"Monthly",[11001,1150,11551,1200,12735,1310,14041,1420]],
+["HP","Himachal Pradesh","State","Statewide",0,0,0,0,0,0,0,"N/A",[11050,0,11900,0,12950,0,14200,0]],
+["JH","Jharkhand","State","Zone A (Ranchi)",1,0,0,1,0,0,0,"N/A",[9780,2610,10250,2740,12920,3310,14950,3780]],
+["KL","Kerala","State","Statewide",1,0,0,1,1,50,50,"Monthly",[12250,3640,13100,3640,14250,3640,15600,3640]],
+["MP","Madhya Pradesh","State","Statewide (Indore)",1,0,0,1,1,1.67,5,"Half-Yearly",[9575,2525,10450,2640,11800,2810,13100,2990]],
+["MN","Manipur","State","Statewide",0,0,0,1,0,0,0,"N/A",[9500,0,10200,0,11150,0,12200,0]],
+["ML","Meghalaya","State","Statewide",1,0,0,1,0,0,0,"N/A",[10660,1180,11960,1290,13260,1410,14820,1540]],
+["MZ","Mizoram","State","Statewide",0,0,0,1,0,0,0,"N/A",[10920,0,11960,0,13520,0,16640,0]],
+["NL","Nagaland","State","Statewide",0,0,0,1,0,0,0,"N/A",[9100,0,10010,0,11050,0,12220,0]],
+["OD","Odisha","State","Statewide",1,0,0,0,1,1.67,3.33,"Half-Yearly",[10400,1620,11440,1740,12740,1890,14300,2050]],
+["PB","Punjab","State","Statewide",1,0,0,0,1,5,20,"Monthly",[10415,1290,11195,1350,12092,1430,13124,1510]],
+["RJ","Rajasthan","State","Statewide",0,0,0,0,0,0,0,"N/A",[7410,0,7722,0,8034,0,9386,0]],
+["TS","Telangana","State","Zone I (Hyderabad)",1,1,5,1,1,0.17,0.42,"Yearly",[11200,3250,12350,3250,13950,3250,15800,3250]],
+["TR","Tripura","State","Statewide",1,0,0,1,0,0,0,"N/A",[9600,1350,10550,1460,11850,1610,13300,1780]],
+["UP","Uttar Pradesh","State","Statewide (Noida)",1,0,0,0,0,0,0,"N/A",[10500,1420,11550,1540,12936,1690,14350,1860]],
+["UK","Uttarakhand","State","Statewide",1,0,0,0,0,0,0,"N/A",[10750,1210,11650,1300,12700,1410,14150,1550]],
+["AN","Andaman & Nicobar","UT","Port Blair",1,0,0,0,0,0,0,"N/A",[13910,1850,15210,1960,17160,2140,18850,2310]],
+["CH","Chandigarh","UT","UT of Chandigarh",1,0,0,0,1,5,20,"Monthly",[13754,1280,14520,1340,15780,1450,17150,1560]],
+["DN","DNH & Daman Diu","UT","UT Territory",1,0,0,0,0,0,0,"N/A",[11128,1580,11648,1640,12168,1710,12980,1820]],
+["JK","Jammu & Kashmir","UT","UT of J&K",0,0,0,0,0,0,0,"N/A",[8086,0,10400,0,12558,0,14300,0]],
+["LA","Ladakh","UT","Leh / Kargil",0,0,0,0,0,0,0,"N/A",[10400,0,11960,0,13780,0,15600,0]],
+["LD","Lakshadweep","UT","Kavaratti",1,0,0,0,0,0,0,"N/A",[11960,1620,13000,1710,14300,1840,15860,1980]],
+["PY","Puducherry","UT","Puducherry",1,0,0,1,0,0,0,"N/A",[10250,1920,11200,2040,12450,2180,13900,2340]]
+];
+function buildDefaults(){
+  const o={};
+  RAW.forEach(a=>{o[a[0]]={code:a[0],name:a[1],type:a[2],zone:a[3],daOn:!!a[4],hraOn:!!a[5],hraP:a[6],spec:0,ptxOn:!!a[7],lwfOn:!!a[8],lwfE:a[9],lwfR:a[10],lwfN:a[11],rates:{"Unskilled":{b:a[12][0],d:a[12][1]},"Semi-Skilled":{b:a[12][2],d:a[12][3]},"Skilled":{b:a[12][4],d:a[12][5]},"Highly Skilled":{b:a[12][6],d:a[12][7]}}};});
+  return o;
+}
+const clone=x=>JSON.parse(JSON.stringify(x));
+let ST=buildDefaults(), SITES={}, SYNC={url:"",auto:true,silent:true,freq:"60",last:"",log:[]}, CFG={lw:5,pfCap:true,bonus:true,hraOv:"default"};
+let cur="WB", curSite="", days=26, admin=false, forcePin=false, mp={Unskilled:0,"Semi-Skilled":0,Skilled:0,"Highly Skilled":0}, scP=10, gstOn=false, syTimer=null;
+
+const inr=n=>"₹"+Math.round(Number(n||0)).toLocaleString("en-IN");
+const inr2=n=>"₹"+Number(n||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+const toast=(m,t)=>{const d=document.createElement("div");d.className="toast "+(t||"info");d.textContent=m;$("toastW").appendChild(d);setTimeout(()=>d.remove(),3000)};
+const openM=id=>$(id).classList.remove("hidden"), closeM=id=>$(id).classList.add("hidden");
+
+function load(){
+  try{
+    const s=SS.get(K.ST);if(s){const p=JSON.parse(s);Object.keys(p).forEach(k=>{if(ST[k])ST[k]=Object.assign(ST[k],p[k])})}
+    const si=SS.get(K.SI);if(si)SITES=JSON.parse(si);
+    const sy=SS.get(K.SY);if(sy)SYNC=Object.assign(SYNC,JSON.parse(sy));
+    const cf=SS.get(K.CF);if(cf)CFG=Object.assign(CFG,JSON.parse(cf));
+  }catch(e){}
+}
+function save(){SS.set(K.ST,JSON.stringify(ST));SS.set(K.SI,JSON.stringify(SITES));SS.set(K.SY,JSON.stringify(SYNC));SS.set(K.CF,JSON.stringify(CFG))}
+
+function activeProf(){
+  const p=clone(ST[cur]), si=(SITES[cur]||[]).find(x=>x.id===curSite);
+  if(si){p.siteName=si.name;p.hraOn=si.hraP>0;p.hraP=si.hraP;p.spec=si.spec||0;p.ptxOn=si.ptxOn;p.lwfOn=si.lwfOn;p.rates=clone(si.rates)}else p.siteName="";
+  if(CFG.hraOv!=="default"){const v=Number(CFG.hraOv);p.hraOn=v>0;p.hraP=v}
+  return p;
+}
+function calcSkill(p,sk){
+  const m=days/26, r=p.rates[sk]||{b:0,d:0};
+  const b=Math.round(r.b*m), da=p.daOn?Math.round(r.d*m):0, bda=b+da;
+  const hra=p.hraOn?Math.round(bda*(p.hraP/100)):0, spec=Math.round((p.spec||0)*m), gr=bda+hra+spec;
+  const pfw=CFG.pfCap?Math.min(bda,15000):bda, ePF=Math.round(pfw*.12), esicOk=gr<=21000, eES=esicOk?Math.ceil(gr*.0075):0;
+  const ptx=p.ptxOn?calcPTX(p.code,gr):0, eLwf=p.lwfOn?Number(p.lwfE||0):0, ded=ePF+eES+ptx+eLwf, net=Math.max(0,gr-ded);
+  const rPF=Math.round(pfw*.13), rES=esicOk?Math.ceil(gr*.0325):0, bon=CFG.bonus?Math.round(bda*.0833):0, lw=CFG.lw>0?Math.round(bda*(CFG.lw/100)):0, rLwf=p.lwfOn?Number(p.lwfR||0):0;
+  const rTot=rPF+rES+bon+lw+rLwf, ctc=gr+rTot;
+  return{sk,b,da,bda,hra,spec,gr,ePF,esicOk,eES,ptx,eLwf,ded,net,rPF,rES,bon,lw,rLwf,rTot,ctc,day:ctc/days};
+}
+function mpSummary(res){
+  let stf=0,sub=0;
+  const lines=res.map(r=>{const c=Math.max(0,parseInt(mp[r.sk]||0,10)||0),t=c*r.ctc;stf+=c;sub+=t;return{sk:r.sk,c,u:r.ctc,t}});
+  const act=lines.filter(x=>x.c>0), sc=Math.round(sub*(scP/100)), pre=sub+sc, gst=gstOn?Math.round(pre*.18):0, grand=pre+gst;
+  return{lines,act,stf,sub,sc,pre,gst,grand,day:grand/days};
+}
+
+function render(){
+  const p=activeProf(), res=SKILLS.map(s=>calcSkill(p,s)), m=mpSummary(res);
+  $("stCode").textContent=p.code; $("stName").textContent=p.name; $("stZone").textContent=p.zone;
+  $("qPills").innerHTML=QUICK.map(c=>`<button class="pill ${c===cur?"active":""}" data-c="${c}">${ST[c].name}</button>`).join("");
+  $("qPills").querySelectorAll("button").forEach(b=>b.onclick=()=>{cur=b.dataset.c;curSite="";render()});
+
+  const siList=SITES[cur]||[];
+  if(siList.length||admin){
+    $("siteCol").classList.remove("hidden");
+    $("siteSel").innerHTML=`<option value="">State Default (Standard)</option>`+siList.map(x=>`<option value="${x.id}" ${x.id===curSite?"selected":""}>${x.name}</option>`).join("");
+  }else $("siteCol").classList.add("hidden");
+
+  $("bState").textContent=p.name;
+  $("bSite").textContent=p.siteName?"Site: "+p.siteName:""; $("bSite").classList.toggle("hidden",!p.siteName);
+  $("bSub").textContent=`${p.zone} • ${days} Days Duty Basis`;
+  $("bChips").innerHTML=[
+    [p.daOn?"ch-g":"ch-x",p.daOn?"DA: Active":"DA: Consolidated"],
+    [p.hraOn?"ch-b":"ch-x",p.hraOn?`HRA: ${p.hraP}%`:"HRA: N/A"],
+    [p.ptxOn?"ch-r":"ch-x","PTX: "+ptxNote(p.code,p.ptxOn)],
+    [p.lwfOn?"ch-a":"ch-x",p.lwfOn?`LWF: ${p.lwfN}`:"LWF: N/A"],
+    [CFG.lw>0?"ch-t":"ch-x",CFG.lw>0?`Leave: ${CFG.lw}%`:"Leave: Off"]
+  ].map(([c,t])=>`<span class="chip ${c}">${t}</span>`).join("");
+
+  $("cardsGrid").innerHTML=res.map((r,i)=>`<article class="scard">
+    <div class="sh c${i}"><div style="display:flex;justify-content:space-between;font-size:10.5px;font-weight:800;margin-bottom:5px"><span style="background:rgba(255,255,255,.22);padding:2px 8px;border-radius:999px">LEVEL ${i+1}</span><span style="background:rgba(0,0,0,.2);padding:2px 8px;border-radius:7px">${inr2(r.day)}/day</span></div><div style="font-size:17px;font-weight:800">${r.sk}</div></div>
+    <div class="sb">
+      <div>
+        <div class="li"><span>Basic Wage</span><span>${inr(r.b)}</span></div>
+        <div class="li"><span>DA / VDA</span><span>${p.daOn?inr(r.da):'<span class="na">N/A</span>'}</span></div>
+        <div class="li"><span>HRA ${p.hraOn?`(${p.hraP}%)`:""}</span><span>${p.hraOn?inr(r.hra):'<span class="na">N/A</span>'}</span></div>
+        ${r.spec?`<div class="li"><span>Special Allow</span><span>${inr(r.spec)}</span></div>`:""}
+        <div class="gross"><span>Gross Salary</span><span>${inr(r.gr)}</span></div>
+      </div>
+      <div class="ded">
+        <div class="li"><span>EPF (12%)</span><span>-${inr(r.ePF)}</span></div>
+        <div class="li"><span>ESIC (0.75%)</span><span>${r.esicOk?"-"+inr(r.eES):'<span class="na">Exempt</span>'}</span></div>
+        <div class="li"><span>PTX</span><span>${p.ptxOn?"-"+inr(r.ptx):'<span class="na">N/A</span>'}</span></div>
+        <div class="li"><span>LWF (Emp)</span><span>${p.lwfOn?"-"+inr2(r.eLwf):'<span class="na">N/A</span>'}</span></div>
+        <div class="li" style="border-top:1px dashed #fda4af;margin-top:4px;padding-top:4px;font-weight:800"><span>Total Deductions</span><span>-${inr2(r.ded)}</span></div>
+      </div>
+      <div class="net n${i}"><div><div style="font-size:10px;font-weight:800;text-transform:uppercase">Net In-Hand</div><div style="font-size:10.5px;opacity:.8">Take-Home</div></div><div style="font-size:19px;font-weight:800">${inr(r.net)}</div></div>
+      <div>
+        <div class="li"><span>Empr PF (13%)</span><span>${inr(r.rPF)}</span></div>
+        <div class="li"><span>Empr ESIC (3.25%)</span><span>${r.esicOk?inr(r.rES):'<span class="na">Exempt</span>'}</span></div>
+        <div class="li"><span>Bonus (8.33%)</span><span>${CFG.bonus?inr(r.bon):'<span class="na">Off</span>'}</span></div>
+        <div class="li"><span>Leave (${CFG.lw}%)</span><span>${CFG.lw>0?inr(r.lw):'<span class="na">Off</span>'}</span></div>
+        <div class="li"><span>LWF (Empr)</span><span>${p.lwfOn?inr2(r.rLwf):'<span class="na">N/A</span>'}</span></div>
+      </div>
+    </div>
+    <div class="sf"><div><div style="font-size:10px;font-weight:800;color:#94a3b8;text-transform:uppercase">Monthly CTC</div><div style="font-size:10.5px;color:#cbd5e1">Empr Cost: ${inr(r.rTot)}</div></div><div style="font-size:18px;font-weight:800;color:#fde047">${inr(r.ctc)}</div></div>
+  </article>`).join("");
+
+  // Manpower Section (always show 4 input rows; strict zero-filter on summary/print/exports)
+  $("mpSec").classList.toggle("p-hide-empty",m.stf===0);
+  $("mpPill").textContent=m.stf?`Included in Reports (${m.stf} Staff): `+m.act.map(x=>`${x.c} ${x.sk}`).join(", "):"Enter headcount (> 0) below — 0-count categories auto-hide in reports";
+  $("mpRows").innerHTML=m.lines.map((l,i)=>`<div class="mp-row b${i} ${l.c===0?"z-row":""}">
+    <div><div style="font-size:13.5px;font-weight:800">${l.sk}</div><div style="font-size:11px;color:var(--muted)">Unit CTC: <strong>${inr(l.u)}</strong></div></div>
+    <div class="mp-meta" style="font-size:11.5px;color:#475569;text-align:center">${l.c} &times; ${inr(l.u)}</div>
+    <div class="step no-p"><button data-s="${l.sk}" data-d="-1">&minus;</button><input type="number" data-s="${l.sk}" min="0" value="${l.c}"><button data-s="${l.sk}" data-d="1">+</button></div>
+    <div style="text-align:right"><div style="font-size:10px;color:var(--muted);font-weight:700">TOTAL</div><div style="font-size:14.5px;font-weight:800;color:${l.c?"#0f172a":"#94a3b8"}">${inr(l.t)}</div></div>
+  </div>`).join("");
+  $("mpRows").querySelectorAll("button").forEach(b=>b.onclick=()=>{mp[b.dataset.s]=Math.max(0,(mp[b.dataset.s]||0)+Number(b.dataset.d));render()});
+  $("mpRows").querySelectorAll("input").forEach(i=>i.onchange=()=>{mp[i.dataset.s]=Math.max(0,parseInt(i.value,10)||0);render()});
+
+  $("mpStaff").textContent=`${m.stf} Staff`;
+  if(m.act.length){$("mpItems").classList.remove("hidden");$("mpItems").innerHTML=m.act.map(x=>`<div style="display:flex;justify-content:space-between;font-size:12px"><span>${x.sk} (${x.c} &times; ${inr(x.u)})</span><strong>${inr(x.t)}</strong></div>`).join("")}
+  else{$("mpItems").classList.add("hidden");$("mpItems").innerHTML=""}
+  $("mpSub").textContent=inr(m.sub); $("mpScL").textContent=`Service Charge (@ ${scP}%)`; $("mpScV").textContent=inr(m.sc);
+  $("mpPreG").textContent=inr(m.pre); $("mpGstR").classList.toggle("hidden",!gstOn); $("mpGstV").textContent=inr(m.gst);
+  $("mpGrand").textContent=inr(m.grand); $("mpDayAvg").textContent=`Avg. Per Day (${days}d): ${inr2(m.day)}`;
+
+  // Comparison Matrix
+  const hf=m.stf>0;
+  $("tblSub").textContent=`${p.name}${p.siteName?" • "+p.siteName:""} • ${days} Days Duty Basis`;
+  res.forEach((r,i)=>$("th"+i).classList.toggle("p-hide-col",hf&&!(mp[r.sk]>0)));
+  const rows=[
+    ["Basic Wage","",res.map(r=>inr(r.b))],
+    ["DA / VDA","",res.map(r=>p.daOn?inr(r.da):"N/A")],
+    [`HRA (${p.hraOn?p.hraP+"%":"N/A"})`,"",res.map(r=>p.hraOn?inr(r.hra):"N/A")],
+    ...(res.some(r=>r.spec)?[["Special Allowance","",res.map(r=>inr(r.spec))]]:[]),
+    ["Gross Monthly Salary","rg",res.map(r=>inr(r.gr))],
+    ["Employee PF (12%)","tr-r",res.map(r=>"-"+inr(r.ePF))],
+    ["Employee ESIC (0.75%)","tr-r",res.map(r=>r.esicOk?"-"+inr(r.eES):"Exempt")],
+    ["Professional Tax (PTX)","tr-r",res.map(r=>p.ptxOn?"-"+inr(r.ptx):"N/A")],
+    ["Employee LWF","tr-r",res.map(r=>p.lwfOn?"-"+inr2(r.eLwf):"N/A")],
+    ["Total Deductions","rs tr-r",res.map(r=>"-"+inr2(r.ded))],
+    ["Net In-Hand Salary","rn",res.map(r=>inr(r.net))],
+    ["Employer PF (13%)","",res.map(r=>inr(r.rPF))],
+    ["Employer ESIC (3.25%)","",res.map(r=>r.esicOk?inr(r.rES):"Exempt")],
+    ["Statutory Bonus (8.33%)","",res.map(r=>CFG.bonus?inr(r.bon):"Off")],
+    [`Leave with Wages (${CFG.lw}%)`,"",res.map(r=>CFG.lw>0?inr(r.lw):"Off")],
+    ["Employer LWF","",res.map(r=>p.lwfOn?inr2(r.rLwf):"N/A")],
+    ["Total Employer Cost","rs",res.map(r=>inr(r.rTot))],
+    ["Total Monthly CTC","rc",res.map(r=>inr(r.ctc))],
+    [`Per-Day CTC (${days}d)`,"rs",res.map(r=>inr2(r.day))]
+  ];
+  $("cmpBody").innerHTML=rows.map(([l,c,vs])=>`<tr class="${c.includes("tr-r")&&!c.includes("rs")?"":c}"><td>${l}</td>${vs.map((v,i)=>`<td class="${(v==="N/A"||v==="Exempt"||v==="Off")?"tr-m":(c.includes("tr-r")?"tr-r":"")} ${hf&&!(mp[res[i].sk]>0)?"p-hide-col":""}">${v}</td>`).join("")}</tr>`).join("");
+}
+
+// Formula-Driven Excel CSV Export
+const csvC=v=>{const s=String(v??"");return/[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+function expCSV(qOnly){
+  const p=activeProf(), all=SKILLS.map(s=>calcSkill(p,s)), m=mpSummary(all);
+  if(qOnly&&!m.stf){toast("Enter at least 1 staff headcount first.","warn");return}
+  const act=m.stf?all.filter(r=>mp[r.sk]>0):all, C=["C","D","E","F"], R=[];
+  const add=a=>{R.push(a);return R.length};
+  add(["Salary Calculation State Wise — Formula-Driven Sheet"]);
+  add(["State",p.name,"Zone",p.zone,"Site",p.siteName||"State Default"]);
+  add(["PF Cap 15k",CFG.pfCap?"YES":"NO","Bonus 8.33%",CFG.bonus?"YES":"NO","Leave %",CFG.lw]);
+  const rD=add(["Duty Days",days,"PTX Policy",ptxNote(p.code,p.ptxOn)]);
+  add([]);
+  add(["Component","Formula / Basis",...act.map(r=>r.sk)]);
+  const rB=add(["Basic Wage",`Base*($B$${rD}/26)`,...act.map(r=>r.b)]);
+  const rA=add(["DA / VDA",p.daOn?`Base*($B$${rD}/26)`:"Consolidated (0)",...act.map(r=>r.da)]);
+  const rBA=add(["Basic + DA",`Row ${rB}+Row ${rA}`,...act.map((_,i)=>`=${C[i]}${rB}+${C[i]}${rA}`)]);
+  const hp=p.hraOn?p.hraP:0;
+  const rH=add([`HRA (${hp}%)`,hp?`${hp}% of Row ${rBA}`:"N/A",...act.map((_,i)=>hp?`=ROUND(${C[i]}${rBA}*${(hp/100).toFixed(4)},0)`:0)]);
+  const rS=add(["Special Allowance","Site Allowance",...act.map(r=>r.spec)]);
+  const rG=add(["Gross Monthly Salary",`Row ${rBA}+${rH}+${rS}`,...act.map((_,i)=>`=${C[i]}${rBA}+${C[i]}${rH}+${C[i]}${rS}`)]);
+  const rEP=add(["Employee PF (12%)",CFG.pfCap?`12% MIN(Row ${rBA},15000)`:`12% Row ${rBA}`,...act.map((_,i)=>CFG.pfCap?`=ROUND(MIN(${C[i]}${rBA},15000)*0.12,0)`:`=ROUND(${C[i]}${rBA}*0.12,0)`)]);
+  const rEE=add(["Employee ESIC (0.75%)",`0.75% Row ${rG} if <=21000`,...act.map((_,i)=>`=IF(${C[i]}${rG}<=21000,ROUNDUP(${C[i]}${rG}*0.0075,0),0)`)]);
+  const rPT=add(["PTX",ptxNote(p.code,p.ptxOn),...act.map((_,i)=>ptxFml(p.code,`${C[i]}${rG}`,p.ptxOn))]);
+  const rEL=add(["Employee LWF",p.lwfOn?p.lwfN:"N/A",...act.map(r=>r.eLwf)]);
+  const rTD=add(["Total Deductions",`SUM(Row ${rEP}:${rEL})`,...act.map((_,i)=>`=SUM(${C[i]}${rEP}:${C[i]}${rEL})`)]);
+  add(["Net In-Hand",`Row ${rG}-Row ${rTD}`,...act.map((_,i)=>`=${C[i]}${rG}-${C[i]}${rTD}`)]);
+  const rRP=add(["Employer PF (13%)",CFG.pfCap?`13% MIN(Row ${rBA},15000)`:`13% Row ${rBA}`,...act.map((_,i)=>CFG.pfCap?`=ROUND(MIN(${C[i]}${rBA},15000)*0.13,0)`:`=ROUND(${C[i]}${rBA}*0.13,0)`)]);
+  const rRE=add(["Employer ESIC (3.25%)",`3.25% Row ${rG} if <=21000`,...act.map((_,i)=>`=IF(${C[i]}${rG}<=21000,ROUNDUP(${C[i]}${rG}*0.0325,0),0)`)]);
+  const rBo=add(["Bonus (8.33%)",CFG.bonus?`8.33% Row ${rBA}`:"Off",...act.map((_,i)=>CFG.bonus?`=ROUND(${C[i]}${rBA}*0.0833,0)`:0)]);
+  const rLw=add([`Leave Wages (${CFG.lw}%)`,CFG.lw?`${CFG.lw}% Row ${rBA}`:"Off",...act.map((_,i)=>CFG.lw?`=ROUND(${C[i]}${rBA}*${(CFG.lw/100).toFixed(4)},0)`:0)]);
+  const rRL=add(["Employer LWF",p.lwfOn?p.lwfN:"N/A",...act.map(r=>r.rLwf)]);
+  const rTE=add(["Total Employer Cost",`SUM(Row ${rRP}:${rRL})`,...act.map((_,i)=>`=SUM(${C[i]}${rRP}:${C[i]}${rRL})`)]);
+  const rCT=add(["Total Monthly CTC",`Row ${rG}+Row ${rTE}`,...act.map((_,i)=>`=${C[i]}${rG}+${C[i]}${rTE}`)]);
+  add(["Per-Day CTC",`Row ${rCT}/$B$${rD}`,...act.map((_,i)=>`=ROUND(${C[i]}${rCT}/$B$${rD},2)`)]);
+  if(m.stf){
+    add([]); add(["MANPOWER QUOTATION (ACTIVE CATEGORIES ONLY)"]);
+    add(["Category","Linked CTC","Headcount","Unit CTC","Line Total"]);
+    const s1=R.length+1;
+    act.forEach((r,i)=>{const rn=R.length+1;add([r.sk,`=${C[i]}${rCT}`,mp[r.sk],`=${C[i]}${rCT}`,`=C${rn}*D${rn}`])});
+    const s2=R.length, rSb=add(["Manpower Sub-Total",`SUM(E${s1}:E${s2})`,`=SUM(C${s1}:C${s2})`,"",`=SUM(E${s1}:E${s2})`]);
+    const rSc=add([`Service Charge (${scP}%)`,`${scP}% Row ${rSb}`,"","",`=ROUND(E${rSb}*${(scP/100).toFixed(4)},0)`]);
+    const rPr=add(["Total Before GST",`Row ${rSb}+${rSc}`,"","",`=E${rSb}+E${rSc}`]);
+    let rFn=rPr;
+    if(gstOn){const rGs=add(["GST (18%)",`18% Row ${rPr}`,"","",`=ROUND(E${rPr}*0.18,0)`]);rFn=add(["GRAND TOTAL",`Row ${rPr}+${rGs}`,"","",`=E${rPr}+E${rGs}`])}
+    else rFn=add(["GRAND TOTAL",`Row ${rPr}`,"","",`=E${rPr}`]);
+    add(["Avg Per-Day Cost",`Row ${rFn}/$B$${rD}`,"","",`=ROUND(E${rFn}/$B$${rD},2)`]);
+  }
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\uFEFF"+R.map(r=>r.map(csvC).join(",")).join("\r\n")],{type:"text/csv"}));
+  a.download=`Salary_Calculation_State_Wise_${p.code}_${days}d${qOnly?"_Quotation":""}_Formulas.csv`;a.click();
+  toast("Formula CSV exported!","ok");
+}
+
+// Pure-JS PDF 1.4 Generator
+function expPDF(qOnly){
+  const p=activeProf(), all=SKILLS.map(s=>calcSkill(p,s)), m=mpSummary(all);
+  if(qOnly&&!m.stf){toast("Enter at least 1 staff headcount first.","warn");return}
+  const act=m.stf?all.filter(r=>mp[r.sk]>0):all, ops=[], W=595, M=36; let y=806;
+  const esc=s=>String(s).replace(/[^\x20-\x7E]/g," ").replace(/\\/g,"\\\\").replace(/\(/g,"\\(").replace(/\)/g,"\\)");
+  const rs=n=>"Rs."+Math.round(n||0).toLocaleString("en-IN");
+  const rc=(x,ry,w,h,r,g,b)=>ops.push(`${r} ${g} ${b} rg ${x} ${ry} ${w} ${h} re f`);
+  const tx=(s,x,ty,sz,bd,r,g,b)=>ops.push(`BT ${r} ${g} ${b} rg /${bd?"F2":"F1"} ${sz} Tf ${x} ${ty} Td (${esc(s)}) Tj ET`);
+  rc(M,y-44,W-72,44,.19,.18,.51); tx("Salary Calculation State Wise",M+12,y-20,15,1,1,1,1);
+  tx(`${p.name} (${p.zone})${p.siteName?" | Site: "+p.siteName:""} | ${days} Days`,M+12,y-35,9,0,.9,.92,1); y-=56;
+  rc(M,y-20,W-72,20,.95,.96,.99); tx(`PTX: ${p.ptxOn?"Active":"N/A"} | LWF: ${p.lwfOn?p.lwfN:"N/A"} | Leave: ${CFG.lw}% | PF Cap: ${CFG.pfCap?"15k":"Full"}`,M+8,y-13,8,1,.15,.2,.35); y-=30;
+  const lw=185, cw=(W-72-lw)/act.length;
+  rc(M,y-19,W-72,19,.06,.09,.16); tx("Component",M+6,y-13,8.5,1,1,1,1);
+  act.forEach((r,i)=>tx(r.sk,M+lw+i*cw+4,y-13,8.5,1,1,.88,.28)); y-=19;
+  const mat=[
+    ["Basic Wage",act.map(r=>rs(r.b))],["DA / VDA",act.map(r=>p.daOn?rs(r.da):"N/A")],
+    [`HRA (${p.hraOn?p.hraP+"%":"N/A"})`,act.map(r=>p.hraOn?rs(r.hra):"N/A")],
+    ["Gross Salary",act.map(r=>rs(r.gr)),1],["Emp PF (12%)",act.map(r=>"-"+rs(r.ePF))],
+    ["Emp ESIC (0.75%)",act.map(r=>r.esicOk?"-"+rs(r.eES):"Exempt")],["PTX",act.map(r=>p.ptxOn?"-"+rs(r.ptx):"N/A")],
+    ["Net In-Hand",act.map(r=>rs(r.net)),1],["Empr PF (13%)",act.map(r=>rs(r.rPF))],
+    ["Empr ESIC (3.25%)",act.map(r=>r.esicOk?rs(r.rES):"Exempt")],["Bonus (8.33%)",act.map(r=>CFG.bonus?rs(r.bon):"Off")],
+    [`Leave (${CFG.lw}%)`,act.map(r=>CFG.lw?rs(r.lw):"Off")],["Total Monthly CTC",act.map(r=>rs(r.ctc)),1],
+    [`Per-Day CTC (${days}d)`,act.map(r=>"Rs."+r.day.toFixed(2))]
+  ];
+  mat.forEach((r,idx)=>{const h=16;if(r[2])rc(M,y-h,W-72,h,.93,.95,1);else if(idx%2)rc(M,y-h,W-72,h,.98,.98,.99);tx(r[0],M+6,y-11,8,!!r[2],.1,.14,.22);r[1].forEach((v,i)=>tx(v,M+lw+i*cw+4,y-11,8,!!r[2],.1,.14,.22));y-=h});
+  if(m.stf){
+    y-=14; rc(M,y-19,W-72,19,.19,.18,.51); tx(`Manpower Quotation (${m.stf} Staff)`,M+8,y-13,9,1,1,1,1); y-=19;
+    m.act.forEach((l,i)=>{const h=16;if(i%2)rc(M,y-h,W-72,h,.97,.98,.99);tx(`${l.sk} (${l.c} x ${rs(l.u)})`,M+8,y-11,8.5,0,.1,.14,.22);tx(rs(l.t),W-M-80,y-11,8.5,1,.1,.14,.22);y-=h});
+    const sl=[["Sub-Total (CTC)",rs(m.sub),0],[`Service Charge (${scP}%)`,rs(m.sc),0],["Before GST",rs(m.pre),1],...(gstOn?[["GST (18%)",rs(m.gst),0]]:[]),["GRAND TOTAL MONTHLY",rs(m.grand),1],[`Avg Per-Day (${days}d)`,"Rs."+m.day.toFixed(2),0]];
+    sl.forEach(s=>{const h=17,g=s[0].startsWith("GRAND");if(g)rc(M,y-h,W-72,h,.06,.09,.16);const c=g?[1,.88,.28]:[.1,.14,.22];tx(s[0],M+8,y-12,8.5,s[2],c[0],c[1],c[2]);tx(s[1],W-M-80,y-12,8.5,1,c[0],c[1],c[2]);y-=h});
+  }
+  const st=ops.join("\n"), O=["1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n","2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n","3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n","4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n","5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n",`6 0 obj\n<< /Length ${st.length} >>\nstream\n${st}\nendstream\nendobj\n`];
+  let pdf="%PDF-1.4\n", off=[0]; O.forEach(o=>{off.push(pdf.length);pdf+=o}); const xr=pdf.length;
+  pdf+=`xref\n0 ${O.length+1}\n0000000000 65535 f \n`+off.slice(1).map(n=>String(n).padStart(10,"0")+" 00000 n \n").join("")+`trailer\n<< /Size ${O.length+1} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF`;
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([pdf],{type:"application/pdf"}));a.download=`Salary_Calculation_State_Wise_${p.code}_${days}d${qOnly?"_Quotation":""}.pdf`;a.click();
+  toast("PDF exported!","ok");
+}
+
+// Sync Engine
+function updSyncUI(){
+  const has=!!(SYNC.url&&SYNC.url.trim());
+  $("syncPill").classList.toggle("hidden",!has&&!admin);
+  $("syncTxt").textContent=has?(SYNC.last?`Auto-Sync Active • ${SYNC.last}`:"Auto-Sync Active"):"Local Data";
+  $("syLast").textContent=SYNC.last?"Last synced: "+SYNC.last:"Not yet synced";
+  $("syLog").innerHTML=SYNC.log.length?SYNC.log.map(h=>`<div class="log-i"><span><strong>${h.t}</strong> • ${h.d}</span><strong style="color:${h.s==="OK"?"#059669":"#e11d48"}">${h.s}</strong></div>`).join(""):`<div style="font-size:12px;color:#64748b">No sync attempts yet.</div>`;
+}
+function addLog(s,d){SYNC.log.unshift({t:new Date().toLocaleString("en-IN",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}),s,d});if(SYNC.log.length>5)SYNC.log.length=5}
+function applyData(txt){
+  const bef=JSON.stringify({ST,SITES}), t=(txt||"").trim(); let n=0;
+  if(!t)throw new Error("Empty data");
+  if(t[0]==="{"){const j=JSON.parse(t);if(j.ST)Object.keys(j.ST).forEach(k=>{if(ST[k]){ST[k]=Object.assign(ST[k],j.ST[k]);n++}});if(j.SITES)SITES=Object.assign(SITES,j.SITES);if(j.CFG)CFG=Object.assign(CFG,j.CFG)}
+  else{
+    const ls=t.split(/\r?\n/).filter(Boolean); if(ls.length<2)throw new Error("Invalid CSV");
+    for(let i=1;i<ls.length;i++){
+      const c=ls[i].split(",").map(x=>x.trim().replace(/^"|"$/g,"")), cd=(c[0]||"").toUpperCase();
+      if(!ST[cd])continue; const sn=c[2]||"", st=ST[cd];
+      const rt={"Unskilled":{b:+c[3]||st.rates.Unskilled.b,d:+c[4]||0},"Semi-Skilled":{b:+c[5]||st.rates["Semi-Skilled"].b,d:+c[6]||0},"Skilled":{b:+c[7]||st.rates.Skilled.b,d:+c[8]||0},"Highly Skilled":{b:+c[9]||st.rates["Highly Skilled"].b,d:+c[10]||0}};
+      const hp=c[11]!==""&&c[11]!==undefined?+c[11]:st.hraP, px=c[12]?/^(true|yes|1)$/i.test(c[12]):st.ptxOn, lw=c[13]?/^(true|yes|1)$/i.test(c[13]):st.lwfOn;
+      if(sn){if(!SITES[cd])SITES[cd]=[];const ex=SITES[cd].find(x=>x.name.toLowerCase()===sn.toLowerCase());const o={id:ex?ex.id:"si_"+cd+"_"+Date.now()+i,name:sn,hraP:hp,spec:ex?ex.spec:0,ptxOn:px,lwfOn:lw,rates:rt};if(ex)Object.assign(ex,o);else SITES[cd].push(o)}
+      else{st.rates=rt;st.hraP=hp;st.hraOn=hp>0;st.ptxOn=px;st.lwfOn=lw}
+      n++;
+    }
+  }
+  return{chg:bef!==JSON.stringify({ST,SITES}),n};
+}
+async function doSync(silent){
+  if(!SYNC.url){if(!silent)toast("Enter a Master Sync URL first.","warn");return}
+  if(navigator.onLine===false){addLog("Offline","Cached rates active");save();updSyncUI();if(!silent)toast("Offline — using cached rates.","warn");return}
+  $("syncDot").classList.add("spin");
+  try{
+    const r=await fetch(SYNC.url,{cache:"no-store"}); if(!r.ok)throw new Error("HTTP "+r.status);
+    const {chg,n}=applyData(await r.text());
+    SYNC.last=new Date().toLocaleString("en-IN",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"});
+    addLog("OK",chg?`${n} rows updated`:`${n} rows checked`); save(); updSyncUI();
+    if(chg){render();toast("Rates auto-updated from Master Sheet","ok")}else if(!silent)toast("Synced — already up to date.","info");
+  }catch(e){addLog("Error",e.message);save();updSyncUI();if(!silent)toast("Sync failed: "+e.message,"err")}
+  finally{$("syncDot").classList.remove("spin")}
+}
+function schedSync(){if(syTimer){clearInterval(syTimer);syTimer=null}const m=parseInt(SYNC.freq,10);if(SYNC.url&&SYNC.auto&&m>0)syTimer=setInterval(()=>{if(admin||SYNC.silent)doSync(true)},m*60000)}
+
+function setAdminUI(){
+  $("adminBar").classList.toggle("hidden",!admin);
+  $("bAdmIn").classList.toggle("hidden",admin); $("bAdmOut").classList.toggle("hidden",!admin);
+  $("modeBadge").textContent=admin?"Admin Mode":"Client View";
+  $("modeBadge").className="badge "+(admin?"admin":"client");
+  updSyncUI(); render();
+}
+
+function init(){
+  try{
+    load();
+    // VDA Revision Banner
+    const now=new Date(), y=now.getFullYear(), m=now.getMonth();
+    const nxt=(m>=3&&m<9)?new Date(y,9,1):(m>=9?new Date(y+1,3,1):new Date(y,3,1));
+    $("revCyc").textContent=(m>=3&&m<9)?`Apr ${y} – Sep ${y}`:(m>=9?`Oct ${y} – Mar ${y+1}`:`Oct ${y-1} – Mar ${y}`);
+    $("revDays").textContent=`${Math.max(0,Math.ceil((nxt-now)/864e5))}d to ${nxt.toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}`;
+
+    // Modal close
+    document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>{if(b.dataset.x==="mChPin"&&forcePin)return;closeM(b.dataset.x)});
+    // State Dropdown
+    const rList=q=>{const l=Object.values(ST).sort((a,b)=>a.name.localeCompare(b.name)).filter(s=>!q||s.name.toLowerCase().includes(q)||s.code.toLowerCase().includes(q));$("stList").innerHTML=l.map(s=>`<button class="st-opt ${s.code===cur?"active":""}" data-c="${s.code}"><span><strong>${s.name}</strong> (${s.code})</span><span style="font-size:10px;color:#64748b">${s.type}</span></button>`).join("");$("stList").querySelectorAll("button").forEach(b=>b.onclick=()=>{cur=b.dataset.c;curSite="";$("stMenu").classList.add("hidden");render()})};
+    $("stBtn").onclick=e=>{e.stopPropagation();$("stMenu").classList.toggle("hidden");if(!$("stMenu").classList.contains("hidden")){rList("");$("stSearch").value="";$("stSearch").focus()}};
+    $("stSearch").oninput=e=>rList(e.target.value.trim().toLowerCase());
+    document.addEventListener("click",e=>{if(!e.target.closest(".c-st"))$("stMenu").classList.add("hidden")});
+
+    // Duty & Site
+    $("d26").onclick=()=>{days=26;$("d26").classList.add("active");$("d30").classList.remove("active");render()};
+    $("d30").onclick=()=>{days=30;$("d30").classList.add("active");$("d26").classList.remove("active");render()};
+    $("siteSel").onchange=e=>{curSite=e.target.value;render()};
+
+    // Service Charge & GST
+    document.querySelectorAll(".sc-p").forEach(b=>b.onclick=()=>{scP=+b.dataset.sc;$("scCust").value=scP;document.querySelectorAll(".sc-p").forEach(x=>x.classList.toggle("active",x===b));render()});
+    $("scCust").oninput=e=>{scP=Math.max(0,+e.target.value||0);document.querySelectorAll(".sc-p").forEach(x=>x.classList.toggle("active",+x.dataset.sc===scP));render()};
+    $("cGst").onchange=e=>{gstOn=e.target.checked;render()};
+    $("bMpRst").onclick=()=>{SKILLS.forEach(s=>mp[s]=0);render();toast("Counts reset.","info")};
+
+    // Exports & Print
+    $("bCsvH").onclick=()=>expCSV(false); $("bMpCsv").onclick=()=>expCSV(true);
+    $("bPdfH").onclick=()=>expPDF(false); $("bMpPdf").onclick=()=>expPDF(true);
+    $("bPrtH").onclick=()=>window.print();
+    $("bMpPrt").onclick=()=>{if(!SKILLS.reduce((a,s)=>a+(mp[s]||0),0)){toast("Enter at least 1 staff headcount first.","warn");return}window.print()};
+
+    // Admin PIN Login & Change
+    $("bAdmIn").onclick=()=>{$("inPin").value="";$("pinErr").classList.add("hidden");$("pinHint").classList.toggle("hidden",pinChg());openM("mPin");setTimeout(()=>$("inPin").focus(),50)};
+    $("fPin").onsubmit=e=>{
+      e.preventDefault();
+      if(hPin($("inPin").value.trim())!==getPinH()){$("pinErr").textContent="Invalid Admin PIN.";$("pinErr").classList.remove("hidden");return}
+      closeM("mPin"); admin=true; setAdminUI();
+      if(!pinChg()){forcePin=true;$("firstPinMsg").classList.remove("hidden");$("xChPin").classList.add("hidden");$("cChPin").classList.add("hidden");openM("mChPin")}
+      else toast("Admin Panel unlocked.","ok");
+    };
+    $("bAdmOut").onclick=()=>{admin=false;setAdminUI();toast("Back to Client View.","info")};
+    $("bChPin").onclick=()=>{forcePin=false;$("firstPinMsg").classList.add("hidden");$("xChPin").classList.remove("hidden");$("cChPin").classList.remove("hidden");$("nPin1").value="";$("nPin2").value="";$("chPinErr").classList.add("hidden");openM("mChPin")};
+    $("fChPin").onsubmit=e=>{
+      e.preventDefault(); const a=$("nPin1").value.trim(), b=$("nPin2").value.trim();
+      if(!/^\d{4,8}$/.test(a)){$("chPinErr").textContent="PIN must be 4–8 digits.";$("chPinErr").classList.remove("hidden");return}
+      if(a!==b){$("chPinErr").textContent="PINs do not match.";$("chPinErr").classList.remove("hidden");return}
+      SS.set(K.PH,hPin(a)); SS.set(K.PC,"1"); forcePin=false; closeM("mChPin"); toast("Admin PIN encrypted & saved!","ok");
+    };
+
+    // Statutory Controls
+    $("cPfCap").checked=CFG.pfCap; $("cBonus").checked=CFG.bonus; $("sHraOv").value=CFG.hraOv;
+    [[5,"lw5"],[4.81,"lw481"],[0,"lw0"]].forEach(([v,id])=>{$(id).classList.toggle("active",CFG.lw===v);$(id).onclick=()=>{CFG.lw=v;["lw5","lw481","lw0"].forEach(x=>$(x).classList.toggle("active",x===id));save();render()}});
+    $("cPfCap").onchange=e=>{CFG.pfCap=e.target.checked;save();render()};
+    $("cBonus").onchange=e=>{CFG.bonus=e.target.checked;save();render()};
+    $("sHraOv").onchange=e=>{CFG.hraOv=e.target.value;save();render()};
+
+    // Edit State Rates
+    $("bEditSt").onclick=()=>{
+      const s=ST[cur]; $("eTitle").textContent=s.name; $("eDa").checked=s.daOn; $("ePtx").checked=s.ptxOn; $("eHra").checked=s.hraOn;
+      $("eHraP").value=s.hraP; $("eSpec").value=s.spec||0; $("eLwf").checked=s.lwfOn; $("eLwfE").value=s.lwfE; $("eLwfR").value=s.lwfR; $("eLwfN").value=s.lwfN;
+      $("eRows").innerHTML=SKILLS.map((sk,i)=>`<div class="fg3" style="background:#f8fafc;padding:8px;border-radius:9px;border:1px solid var(--bdr)"><strong style="align-self:center;font-size:12.5px">${sk}</strong><input id="eb${i}" type="number" class="inp" value="${s.rates[sk].b}" placeholder="Basic"><input id="ed${i}" type="number" class="inp" value="${s.rates[sk].d}" placeholder="DA"></div>`).join("");
+      openM("mEdit");
+    };
+    $("bSavSt").onclick=()=>{
+      const s=ST[cur]; s.daOn=$("eDa").checked; s.ptxOn=$("ePtx").checked; s.hraOn=$("eHra").checked; s.hraP=+$("eHraP").value||0; s.spec=+$("eSpec").value||0;
+      s.lwfOn=$("eLwf").checked; s.lwfE=+$("eLwfE").value||0; s.lwfR=+$("eLwfR").value||0; s.lwfN=$("eLwfN").value||"N/A";
+      SKILLS.forEach((sk,i)=>{s.rates[sk]={b:+$("eb"+i).value||0,d:+$("ed"+i).value||0}});
+      save(); closeM("mEdit"); render(); toast("State rates updated!","ok");
+    };
+    $("bRstSt").onclick=()=>{ST[cur]=buildDefaults()[cur];save();closeM("mEdit");render();toast("State reset to default.","info")};
+
+    // Manage Sites
+    const rSites=()=>{
+      const list=SITES[cur]||[];
+      $("siList").innerHTML=list.length?list.map(x=>`<div class="log-i"><span><strong>${x.name}</strong> (HRA ${x.hraP}%, Spec ₹${x.spec||0})</span><div style="display:flex;gap:5px"><button class="btn btn-lt btn-sm" data-es="${x.id}">Edit</button><button class="btn btn-rose btn-sm" data-ds="${x.id}">Del</button></div></div>`).join(""):`<div style="font-size:12px;color:#64748b">No custom sites for ${ST[cur].name} yet.</div>`;
+      $("siList").querySelectorAll("[data-es]").forEach(b=>b.onclick=()=>{const x=list.find(z=>z.id===b.dataset.es);if(x)fillSi(x)});
+      $("siList").querySelectorAll("[data-ds]").forEach(b=>b.onclick=()=>{SITES[cur]=list.filter(z=>z.id!==b.dataset.ds);if(curSite===b.dataset.ds)curSite="";save();rSites();render();toast("Site deleted.","info")});
+    };
+    const fillSi=x=>{
+      $("siFT").textContent=x?"Edit Site: "+x.name:"Add New Site"; $("siId").value=x?x.id:"";
+      $("siName").value=x?x.name:""; $("siHra").value=x?x.hraP:ST[cur].hraP; $("siSpec").value=x?x.spec:0;
+      $("siPtx").checked=x?x.ptxOn:ST[cur].ptxOn; $("siLwf").checked=x?x.lwfOn:ST[cur].lwfOn;
+      const rt=x?x.rates:ST[cur].rates;
+      $("siRates").innerHTML=SKILLS.map((sk,i)=>`<div class="fg3" style="background:#f8fafc;padding:8px;border-radius:9px;border:1px solid var(--bdr)"><strong style="align-self:center;font-size:12.5px">${sk}</strong><input id="sb${i}" type="number" class="inp" value="${rt[sk].b}"><input id="sd${i}" type="number" class="inp" value="${rt[sk].d}"></div>`).join("");
+    };
+    $("bSites").onclick=()=>{$("siStName").textContent=ST[cur].name;rSites();fillSi(null);openM("mSites")};
+    $("bNewSi").onclick=()=>fillSi(null);
+    $("bSavSi").onclick=()=>{
+      const nm=$("siName").value.trim(); if(!nm){toast("Enter a site name.","warn");return}
+      const rt={}; SKILLS.forEach((sk,i)=>rt[sk]={b:+$("sb"+i).value||0,d:+$("sd"+i).value||0});
+      const id=$("siId").value||("si_"+cur+"_"+Date.now()), obj={id,name:nm,hraP:+$("siHra").value||0,spec:+$("siSpec").value||0,ptxOn:$("siPtx").checked,lwfOn:$("siLwf").checked,rates:rt};
+      if(!SITES[cur])SITES[cur]=[]; const idx=SITES[cur].findIndex(x=>x.id===id);
+      if(idx>=0)SITES[cur][idx]=obj; else SITES[cur].push(obj);
+      curSite=id; save(); rSites(); render(); toast("Site profile saved!","ok");
+    };
+
+    // Live Sync & Portals
+    $("bPortals").onclick=()=>openM("mPortals");
+    $("tCloud").onclick=()=>{$("tCloud").classList.add("active");$("tBulk").classList.remove("active");$("pCloud").classList.remove("hidden");$("pBulk").classList.add("hidden")};
+    $("tBulk").onclick=()=>{$("tBulk").classList.add("active");$("tCloud").classList.remove("active");$("pBulk").classList.remove("hidden");$("pCloud").classList.add("hidden")};
+    $("bSync").onclick=()=>{$("syUrl").value=SYNC.url;$("syFreq").value=SYNC.freq;$("syAuto").checked=SYNC.auto;$("sySilent").checked=SYNC.silent;updSyncUI();openM("mSync")};
+    $("bSyNow").onclick=()=>{SYNC.url=$("syUrl").value.trim();SYNC.freq=$("syFreq").value;SYNC.auto=$("syAuto").checked;SYNC.silent=$("sySilent").checked;save();schedSync();updSyncUI();doSync(false)};
+    $("bBlkClr").onclick=()=>{$("bulkIn").value=""};
+    $("bBlkApp").onclick=()=>{try{const{n}=applyData($("bulkIn").value);SYNC.last=new Date().toLocaleString("en-IN",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"});addLog("OK",`Bulk: ${n} rows`);save();updSyncUI();render();toast(`Bulk update applied (${n} rows)!`,"ok")}catch(e){toast("Bulk error: "+e.message,"err")}};
+    $("bSyTpl").onclick=()=>{
+      const rows=[["Code","State","Site","Unskilled_Basic","Unskilled_DA","SemiSkilled_Basic","SemiSkilled_DA","Skilled_Basic","Skilled_DA","HighlySkilled_Basic","HighlySkilled_DA","HRA_Pct","PTX_App","LWF_App"]];
+      Object.values(ST).sort((a,b)=>a.name.localeCompare(b.name)).forEach(s=>rows.push([s.code,s.name,"",s.rates.Unskilled.b,s.rates.Unskilled.d,s.rates["Semi-Skilled"].b,s.rates["Semi-Skilled"].d,s.rates.Skilled.b,s.rates.Skilled.d,s.rates["Highly Skilled"].b,s.rates["Highly Skilled"].d,s.hraP,s.ptxOn?"TRUE":"FALSE",s.lwfOn?"TRUE":"FALSE"]));
+      const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\uFEFF"+rows.map(r=>r.map(csvC).join(",")).join("\r\n")],{type:"text/csv"}));a.download="Salary_Calculation_State_Wise_Template.csv";a.click();
+    };
+    $("bExpJ").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify({ST,SITES,CFG},null,2)],{type:"application/json"}));a.download="Salary_Calculation_State_Wise_Backup.json";a.click()};
+    $("fImpJ").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{applyData(r.result);save();render();toast("Backup restored!","ok")}catch(err){toast("Invalid JSON.","err")}};r.readAsText(f)};
+    $("bFacRst").onclick=()=>{ST=buildDefaults();SITES={};CFG={lw:5,pfCap:true,bonus:true,hraOv:"default"};save();render();closeM("mSync");toast("Factory reset complete.","info")};
+
+    setAdminUI(); schedSync();
+    if(SYNC.url&&SYNC.auto&&(admin||SYNC.silent))doSync(true);
+  }catch(err){
+    document.body.innerHTML=`<div style="padding:24px;font-family:sans-serif"><h3>Initialization Error</h3><pre>${err.message}</pre></div>`;
+  }
+}
+document.readyState==="loading"?document.addEventListener("DOMContentLoaded",init):init();
+})();
+</script>
+</body>
+</html>
