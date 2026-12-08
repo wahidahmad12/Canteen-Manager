@@ -24,6 +24,7 @@ import VendorReport from "./pages/vendor-report";
 import EmployeeMaster from "./pages/employee-master";
 import MusterRoll from "./pages/muster-roll";
 import Salary from "./pages/salary";
+import SalaryCalculationStateWise from "./pages/salary-calculation-state-wise";
 import WageSlip from "./pages/wage-slip";
 import Registers from "./pages/registers";
 import FormXIII from "./pages/form-xiii";
@@ -148,6 +149,7 @@ function AuthenticatedRouter() {
       <Route path="/muster-roll" component={MusterRoll} />
       <Route path="/salary" component={Salary} />
       <Route path="/salary/:id/slip" component={WageSlip} />
+      <Route path="/salary-calculation-state-wise" component={SalaryCalculationStateWise} />
       <Route path="/registers" component={Registers} />
       <Route path="/form-xiii" component={FormXIII} />
       <Route path="/form-xiv/:id" component={FormXIV} />
