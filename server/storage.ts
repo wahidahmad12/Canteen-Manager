@@ -2,6 +2,7 @@
 import { db, pool } from "./db";
 import { saveDailyEntry } from "./daily-entry-save";
 import { CONTRACTOR_MEALS } from "../shared/contractor-meals";
+import { filterAndSortFlashMessages } from "../shared/flash-messages";
 import { calculateLegacyHra, calculatePfAndEsic, usesLegacyHra } from "../shared/payroll-utils";
 import type { ClientBranch } from "../shared/client-offices";
 import { employeeRowToInsert, type EmployeeSpreadsheetRow } from "../shared/employee-spreadsheet";
@@ -4251,15 +4252,12 @@ export class DatabaseStorage implements IStorage {
       rows = await db.select().from(flashMessages);
     }
     const today = new Date().toISOString().split('T')[0];
-    return rows.filter((r: any) => !r.expiresAt || r.expiresAt >= today).sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    return filterAndSortFlashMessages(rows, activeOnly, today);
   }
 
   async createFlashMessage(data: any): Promise<any> {
     const { flashMessages } = await import('../shared/schema');
-    const { eq } = await import('drizzle-orm');
-    const result = await db.insert(flashMessages).values(data);
-    const inserted = await db.select().from(flashMessages).where(eq(flashMessages.id, (result as any).insertId));
-    return inserted[0];
+    return insertAndGet(flashMessages, data);
   }
 
   async updateFlashMessage(id: number, data: Partial<any>): Promise<any> {

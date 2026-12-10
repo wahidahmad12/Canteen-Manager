@@ -8,6 +8,7 @@ import { useClientNames, useCurrentUser, useLogout } from '@/hooks/use-reports';
 import { showDaOnWageSlip, usesLegacyHra } from "@shared/payroll-utils";
 import { djOfficeAddress } from "@shared/client-offices";
 import { useToast } from "@/hooks/use-toast";
+import { apiRequest } from "@/lib/queryClient";
 import { useState, useEffect, useRef } from 'react';
 import logoImg from '@assets/logo1_1771660912341.png';
 
@@ -124,29 +125,32 @@ export default function EmployeeDashboard() {
   const [showInstallBanner, setShowInstallBanner] = useState(false);
   const [isIos, setIsIos] = useState(false);
 
-  const [dismissedFlash, setDismissedFlash] = useState<number[]>(() => {
-    try { return JSON.parse(localStorage.getItem('dismissed-flash-messages') || '[]'); } catch { return []; }
-  });
-  const { data: flashMessages = [] } = useQuery<FlashMessage[]>({
-    queryKey: ['/api/flash-messages-active'],
-    queryFn: async () => {
-      const r = await fetch('/api/flash-messages?active=true', { credentials: 'include' });
-      if (!r.ok) return [];
-      return r.json();
-    },
+  const dismissKey = `dismissed-flash-messages:${user?.id}`;
+  const [dismissedFlash, setDismissedFlash] = useState<number[]>([]);
+  useEffect(() => {
+    if (!user) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(dismissKey) || '[]');
+      setDismissedFlash(Array.isArray(saved) ? saved : []);
+    } catch {
+      setDismissedFlash([]);
+    }
+  }, [dismissKey, user]);
+  const { data: flashMessages = [], isError: flashError, refetch: refetchFlash } = useQuery<FlashMessage[]>({
+    queryKey: ['/api/flash-messages-active', user?.id],
+    queryFn: async () => (await apiRequest('GET', '/api/flash-messages?active=true')).json(),
     enabled: !!user,
     refetchInterval: 5 * 60 * 1000,
   });
   const visibleFlash = flashMessages.filter(m => {
     if (!m.isActive) return false;
     if (dismissedFlash.includes(m.id)) return false;
-    if (m.expiresAt && new Date(m.expiresAt) < new Date()) return false;
     return true;
   });
   const dismissFlash = (id: number) => {
     const next = [...dismissedFlash, id];
     setDismissedFlash(next);
-    localStorage.setItem('dismissed-flash-messages', JSON.stringify(next));
+    localStorage.setItem(dismissKey, JSON.stringify(next));
   };
   const flashBannerStyle: Record<string, { bg: string; border: string; icon: any; textColor: string }> = {
     info:    { bg: 'from-blue-600 to-indigo-600',   border: 'border-blue-400',   icon: Info,          textColor: 'text-white' },
@@ -565,6 +569,11 @@ export default function EmployeeDashboard() {
         </div>
       )}
 
+      {flashError && (
+        <div role="alert" className="max-w-5xl mx-auto px-4 pt-4 text-sm text-destructive">
+          Could not load announcements. <button className="underline" onClick={() => refetchFlash()}>Retry</button>
+        </div>
+      )}
       {visibleFlash.length > 0 && (
         <div className="max-w-5xl mx-auto px-4 pt-4 space-y-2">
           {visibleFlash.map(msg => {
@@ -583,7 +592,7 @@ export default function EmployeeDashboard() {
                     <h3 className="font-bold text-sm">{msg.title}</h3>
                     <p className="text-xs text-white/90 mt-0.5 whitespace-pre-line">{msg.message}</p>
                     {msg.expiresAt && (
-                      <p className="text-[10px] text-white/60 mt-1">Expires: {new Date(msg.expiresAt).toLocaleDateString('en-IN')}</p>
+                      <p className="text-[10px] text-white/60 mt-1">Expires: {new Date(`${msg.expiresAt}T00:00:00`).toLocaleDateString('en-IN')}</p>
                     )}
                   </div>
                 </div>

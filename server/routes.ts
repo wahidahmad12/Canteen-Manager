@@ -28,6 +28,7 @@ import { registerEmployeeImportRoutes } from "./employee-import-routes";
 import { startWhatsAppBot } from "./whatsapp-bot";
 import { scanGroceryImage } from "./grocery-scan";
 import { registerVoiceItemRoutes } from "./voice-item-routes";
+import { registerFlashMessageRoutes } from "./flash-message-routes";
 import { changePasswordHandler } from "./change-password";
 import { registerMealRegisterRoutes } from "./meal-register-routes";
 import { saveUblContractorMeals } from "./daily-entry-save";
@@ -4362,46 +4363,7 @@ export async function registerRoutes(
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
 
-  app.get('/api/flash-messages', requireAuth, async (req, res) => {
-    try {
-      const activeOnly = req.query.active === 'true';
-      res.json(await storage.getFlashMessages(activeOnly));
-    } catch (err: any) { res.status(500).json({ message: err.message }); }
-  });
-  app.post('/api/flash-messages', requireAdmin, async (req, res) => {
-    try {
-      const { title, message, type, expiresAt, isActive } = req.body;
-      if (!String(title || '').trim() || !String(message || '').trim()) {
-        return res.status(400).json({ message: 'Title and message are required' });
-      }
-      const data = {
-        title: String(title).trim(),
-        message: String(message).trim(),
-        type: ['info', 'warning', 'success', 'error'].includes(type) ? type : 'info',
-        expiresAt: expiresAt || null,
-        isActive: isActive !== false,
-        createdBy: req.session.displayName || req.session.username || 'Admin',
-      };
-      res.status(201).json(await storage.createFlashMessage(data));
-    } catch (err: any) { res.status(500).json({ message: err.message }); }
-  });
-  app.patch('/api/flash-messages/:id', requireAdmin, async (req, res) => {
-    try {
-      const id = Number(req.params.id);
-      if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ message: 'Invalid flash message id' });
-      if (typeof req.body.isActive !== 'boolean') return res.status(400).json({ message: 'isActive must be true or false' });
-      const updated = await storage.updateFlashMessage(id, { isActive: req.body.isActive });
-      if (!updated) return res.status(404).json({ message: 'Flash message not found' });
-      res.json(updated);
-    } catch (err: any) { res.status(500).json({ message: err.message }); }
-  });
-  app.delete('/api/flash-messages/:id', requireAdmin, async (req, res) => {
-    try {
-      const id = Number(req.params.id);
-      if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ message: 'Invalid flash message id' });
-      await storage.deleteFlashMessage(id); res.status(204).send();
-    } catch (err: any) { res.status(500).json({ message: err.message }); }
-  });
+  registerFlashMessageRoutes(app, requireAuth, requireAdmin, storage);
 
   const BOM_ALIASES: Record<string, string[]> = {
     "Hindustan Unilever Limited": ["Hindustan Unilever Limited", "HUL - KPF", "HUL - TEC"],
