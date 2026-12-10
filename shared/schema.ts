@@ -1403,7 +1403,7 @@ export const flashMessages = mysqlTable("flash_messages", {
   type: varchar("type", { length: 20 }).default("info"),
   isActive: boolean("is_active").default(true),
   createdBy: varchar("created_by", { length: 100 }),
-  expiresAt: date("expires_at"),
+  expiresAt: date("expires_at", { mode: "string" }),
   createdAt: timestamp("created_at").defaultNow(),
 });
 export type FlashMessage = typeof flashMessages.$inferSelect;

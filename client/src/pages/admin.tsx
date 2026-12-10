@@ -2244,7 +2244,7 @@ export default function Admin() {
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-sm font-semibold truncate">{msg.title}</p>
                           <Badge variant={msg.isActive ? "default" : "secondary"} className="text-[10px] px-1.5">{msg.isActive ? "Active" : "Inactive"}</Badge>
-                          {msg.expiresAt && <span className="text-[10px] text-muted-foreground">Expires: {new Date(msg.expiresAt).toLocaleDateString('en-IN')}</span>}
+                          {msg.expiresAt && <span className="text-[10px] text-muted-foreground">Expires: {new Date(`${msg.expiresAt}T00:00:00`).toLocaleDateString('en-IN')}</span>}
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{msg.message}</p>
                         <p className="text-[10px] text-muted-foreground/60 mt-1">By {msg.createdBy} • {new Date(msg.createdAt).toLocaleDateString('en-IN')}</p>
