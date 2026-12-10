@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { canteenSales } from "../shared/schema";
 import { vendorPaymentSchema } from "./vendor-payment";
 import { clientBranchesSchema } from "./client-offices";
+import { permissionKeySchema } from "./permissions";
 export const errorSchemas = {
   validation: z.object({
     message: z.string(),
@@ -700,7 +701,7 @@ export const api = {
         displayName: z.string().min(1),
         role: z.string().default("user"),
         clientName: z.string().nullable().default(null),
-        permissions: z.array(z.string()).default(['expense', 'cashseal', 'inventory', 'menu', 'salesinvoice']),
+        permissions: z.array(permissionKeySchema).default([]),
         employeeId: z.number().nullable().optional(),
       }),
       responses: {
@@ -716,7 +717,7 @@ export const api = {
         password: z.string().min(4).optional(),
         role: z.string().optional(),
         clientName: z.string().nullable().optional(),
-        permissions: z.array(z.string()).optional(),
+        permissions: z.array(permissionKeySchema).optional(),
         employeeId: z.number().nullable().optional(),
       }),
       responses: {

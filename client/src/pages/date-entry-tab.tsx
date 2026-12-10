@@ -17,6 +17,7 @@ import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { Plus, Trash2, Printer, Loader2, Save, AlertTriangle, CheckCircle2, FileDown, FileUp, RefreshCw } from "lucide-react";
 import { useLang } from "@/contexts/language-context";
+import { hasPermission, customDateEntryPermission, DATE_ENTRY_CLIENT_PERMISSIONS } from "@shared/permissions";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const WEEKDAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
@@ -9043,18 +9044,12 @@ export function DateEntryTab() {
   const allowedClients = useMemo(() => {
     if (!currentUser) return [];
     const allOptions = [...CLIENT_OPTIONS, ...customClientOptions];
-    if (currentUser.role === "admin") return allOptions;
-    const perms = currentUser.permissions || [];
-    const hasAny = perms.includes("dateentry_ubl") || perms.includes("dateentry_cipla") || perms.includes("dateentry_hul");
     return allOptions.filter(o => {
-      if (o.value.startsWith("custom_")) return hasAny;
-      if (o.value === "dashboard") return hasAny;
-      if (o.value === "ubl") return perms.includes("dateentry_ubl");
-      if (o.value === "unichem") return perms.includes("dateentry_ubl");
-      if (o.value === "cipla") return perms.includes("dateentry_cipla");
-      if (o.value === "hul") return perms.includes("dateentry_hul") || perms.includes("dateentry_ubl");
-      if (o.value === "pec_ventures") return perms.includes("dateentry_ubl") || perms.includes("dateentry_cipla") || perms.includes("dateentry_hul");
-      return false;
+      if (o.value === "dashboard") return currentUser.role === "admin";
+      const key = o.value.startsWith("custom_")
+        ? customDateEntryPermission(o.value.slice("custom_".length))
+        : DATE_ENTRY_CLIENT_PERMISSIONS[o.value];
+      return hasPermission(currentUser, key);
     });
   }, [currentUser, customClientOptions]);
 

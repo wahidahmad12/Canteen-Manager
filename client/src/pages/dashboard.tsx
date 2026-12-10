@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
+import { hasPermission } from "@shared/permissions";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, PieChart, Pie, Cell } from "recharts";
 
 const CHART_COLORS = ["#6366f1", "#f43f5e", "#10b981", "#f59e0b", "#8b5cf6", "#06b6d4", "#ec4899", "#14b8a6"];
@@ -83,21 +84,23 @@ const renewalAlertClass = (days: number) => days <= 15
 
 export default function Dashboard() {
   const { data: user } = useCurrentUser();
-  const perms = user?.role === 'admin' ? ['expense', 'cashseal', 'inventory', 'menu', 'purchase'] : (user?.permissions || []);
+  const can = (key: string) => hasPermission(user, key);
 
-  const hasExpense = perms.includes('expense');
-  const hasCashSeal = perms.includes('cashseal');
-  const hasInventory = perms.includes('inventory');
-  const hasMenu = perms.includes('menu');
-  const hasPurchase = perms.includes('purchase');
+  const hasExpense = can('expense');
+  const hasCashSeal = can('cashseal');
+  const hasInventory = can('inventory');
+  const hasMenu = can('menu_manager');
+  const hasPurchaseRequest = can('purchase_request');
+  const hasPurchaseInvoice = can('purchase_invoice');
+  const hasPurchase = hasPurchaseRequest || hasPurchaseInvoice;
 
   const { data: reports, isLoading } = useReports({ enabled: hasExpense });
   const { data: inventories, isLoading: invLoading } = useInventories({ enabled: hasInventory });
   const { data: cashSeals, isLoading: csLoading } = useCashSeals({ enabled: hasCashSeal });
   const { data: bananaRateSchedule = [] } = useBananaRates();
   const { data: savedMenus, isLoading: menusLoading } = useSavedMenus({ enabled: hasMenu });
-  const { data: purchaseRequests, isLoading: prLoading } = usePurchaseRequests({ enabled: hasPurchase });
-  const { data: purchaseInvoices, isLoading: piLoading } = usePurchaseInvoices({ enabled: hasPurchase });
+  const { data: purchaseRequests, isLoading: prLoading } = usePurchaseRequests({ enabled: hasPurchaseRequest });
+  const { data: purchaseInvoices, isLoading: piLoading } = usePurchaseInvoices({ enabled: hasPurchaseInvoice });
   const isAdmin = user?.role === 'admin';
   const { data: licenceRecords = [], isError: licenceRecordsError } = useQuery<any[]>({
     queryKey: ["/api/licence-agreements"],
@@ -139,10 +142,10 @@ export default function Dashboard() {
     { value: 'grocery', label: 'Grocery Scan', icon: ScanLine, perm: 'expense' },
     { value: 'cashseal', label: 'Daily Cash Seal', icon: Calculator, perm: 'cashseal' },
     { value: 'inventory', label: 'Inventory', icon: ClipboardList, perm: 'inventory' },
-    { value: 'menus', label: 'Menus', icon: UtensilsCrossed, perm: 'menu' },
-    { value: 'purchase', label: 'Purchase', icon: ShoppingCart, perm: 'purchase' },
-    { value: 'invoices', label: 'Invoices', icon: Receipt, perm: 'purchase' },
-  ].filter(item => perms.includes(item.perm));
+    { value: 'menus', label: 'Menus', icon: UtensilsCrossed, perm: 'menu_manager' },
+    { value: 'purchase', label: 'Purchase', icon: ShoppingCart, perm: 'purchase_request' },
+    { value: 'invoices', label: 'Invoices', icon: Receipt, perm: 'purchase_invoice' },
+  ].filter(item => can(item.perm));
 
   const defaultTab = tabItems.length > 0 ? tabItems[0].value : 'reports';
 
@@ -367,7 +370,7 @@ export default function Dashboard() {
             <p className="text-muted-foreground mt-1 text-xs sm:text-sm">Canteen Management Dashboard</p>
           </div>
           <div className="flex gap-2 flex-wrap">
-            {perms.includes('expense') && (
+            {hasExpense && (
               <Link href="/new">
                 <Button className="h-9 sm:h-10 px-3 sm:px-4 rounded-xl shadow-lg shadow-indigo-500/20 text-xs sm:text-sm bg-gradient-to-r from-indigo-500 to-purple-600 border-0" data-testid="button-new-report">
                   <Plus className="w-4 h-4 mr-1 sm:mr-2" />
@@ -376,7 +379,7 @@ export default function Dashboard() {
                 </Button>
               </Link>
             )}
-            {perms.includes('cashseal') && (
+            {hasCashSeal && (
               <Link href="/cash-seal">
                 <Button variant="outline" className="h-9 sm:h-10 px-3 sm:px-4 rounded-xl text-xs sm:text-sm border-teal-200 text-teal-700 dark:border-teal-800 dark:text-teal-400" data-testid="button-cash-seal">
                   <Calculator className="w-4 h-4 mr-1 sm:mr-2" />
@@ -384,7 +387,7 @@ export default function Dashboard() {
                 </Button>
               </Link>
             )}
-            {perms.includes('inventory') && (
+            {hasInventory && (
               <Link href="/inventory">
                 <Button variant="outline" className="h-9 sm:h-10 px-3 sm:px-4 rounded-xl text-xs sm:text-sm border-orange-200 text-orange-700 dark:border-orange-800 dark:text-orange-400" data-testid="button-inventory">
                   <ClipboardList className="w-4 h-4 mr-1 sm:mr-2" />
