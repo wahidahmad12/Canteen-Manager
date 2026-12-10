@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { clientBranchesSchema, type ClientBranch } from "@shared/client-offices";
+import { PERMISSION_DEFS, PERMISSION_GROUP_LABELS, customDateEntryPermission, type PermissionGroup } from "@shared/permissions";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { Layout } from "@/components/layout";
@@ -170,6 +171,69 @@ const trimVendorPayment = (payment: VendorPayment): VendorPayment => ({
   upiId: payment.upiId.trim(),
 });
 
+type PermissionOption = { key: string; label: string; group: PermissionGroup };
+
+const PERMISSION_GROUP_ORDER: PermissionGroup[] = ["main", "sales", "labour", "dateentry"];
+
+function PermissionPicker({ value, onChange, options, testIdPrefix, compact = false }: {
+  value: string[];
+  onChange: (next: string[]) => void;
+  options: PermissionOption[];
+  testIdPrefix: string;
+  compact?: boolean;
+}) {
+  const toggle = (key: string) => onChange(value.includes(key) ? value.filter(p => p !== key) : [...value, key]);
+  const setGroup = (keys: string[], on: boolean) =>
+    onChange(on ? Array.from(new Set([...value, ...keys])) : value.filter(p => !keys.includes(p)));
+  return (
+    <div className="space-y-3">
+      {PERMISSION_GROUP_ORDER.map(group => {
+        const items = options.filter(o => o.group === group);
+        if (items.length === 0) return null;
+        const keys = items.map(i => i.key);
+        const allOn = keys.every(k => value.includes(k));
+        return (
+          <div key={group} className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <p className="text-xs font-semibold text-violet-600 dark:text-violet-400">{PERMISSION_GROUP_LABELS[group]}</p>
+              <button
+                type="button"
+                onClick={() => setGroup(keys, !allOn)}
+                className="text-[11px] underline text-violet-600 dark:text-violet-400"
+                data-testid={`${testIdPrefix}-group-${group}`}
+              >
+                {allOn ? "Clear all" : "Select all"}
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {items.map(({ key, label }) => {
+                const on = value.includes(key);
+                return (
+                  <label key={key} className={`flex items-center gap-1.5 cursor-pointer rounded-full border transition-colors ${
+                    compact ? "text-[10px] px-2 py-1" : "text-xs px-3 py-1.5"
+                  } ${on
+                    ? "bg-violet-100 dark:bg-violet-900/30 border-violet-400 dark:border-violet-600 text-violet-700 dark:text-violet-300 font-semibold"
+                    : "bg-background border-border text-muted-foreground hover:bg-violet-50 dark:hover:bg-violet-950/20"
+                  }`}>
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() => toggle(key)}
+                      className="sr-only"
+                      data-testid={`${testIdPrefix}-${key}`}
+                    />
+                    {label}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function Admin() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [pinInput, setPinInput] = useState("");
@@ -327,7 +391,7 @@ export default function Admin() {
   const [newDisplayName, setNewDisplayName] = useState("");
   const [newUserRole, setNewUserRole] = useState("user");
   const [newUserClient, setNewUserClient] = useState("");
-  const [newUserPerms, setNewUserPerms] = useState<string[]>(['expense', 'cashseal', 'inventory', 'menu', 'purchase']);
+  const [newUserPerms, setNewUserPerms] = useState<string[]>([]);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<number | null>(null);
   const [empUserPerms, setEmpUserPerms] = useState<string[]>([]);
   const [employeeList, setEmployeeList] = useState<any[]>([]);
@@ -429,25 +493,14 @@ export default function Admin() {
     } catch (e: any) { toast({ title: "Failed", description: e.message, variant: "destructive" }); }
   };
 
-  const permissionLabels: Record<string, string> = {
-    expense: 'Daily Cash Expance',
-    cashseal: 'Daily Cash Seal',
-    inventory: 'Daily Inventory',
-    menu: 'Menu Manager',
-    purchase: 'Purchase Request & Invoices',
-    labour: 'Labour Works',
-    salesinvoice: 'Sales Invoice Ledger',
-    attendance: 'Face Attendance',
-    meal_register: 'Canteen Register',
-    dateentry_ubl: 'Date Entry — UBL',
-    dateentry_cipla: 'Date Entry — Cipla',
-    dateentry_hul: 'Date Entry — HUL',
-  };
-
-  const togglePerm = (perm: string) => {
-    setNewUserPerms(prev => prev.includes(perm) ? prev.filter(p => p !== perm) : [...prev, perm]);
-  };
-
+  const permissionOptions: PermissionOption[] = useMemo(() => [
+    ...PERMISSION_DEFS,
+    ...(clients ?? []).map((c: any) => ({ key: customDateEntryPermission(c.id), label: c.name, group: "dateentry" as const })),
+  ], [clients]);
+  const permissionLabels: Record<string, string> = Object.fromEntries(
+    permissionOptions.map(o => [o.key, o.group === "dateentry" ? `Date Entry — ${o.label}` : o.label]),
+  );
+  const allPermissionKeys = permissionOptions.map(o => o.key);
   const handleCreate = async () => {
     if (!newItemName.trim()) return;
     try {
@@ -732,7 +785,7 @@ export default function Admin() {
       setNewDisplayName("");
       setNewUserRole("user");
       setNewUserClient("");
-      setNewUserPerms(['expense', 'cashseal', 'inventory', 'menu']);
+      setNewUserPerms([]);
       toast({ title: "Success", description: "User account created" });
     } catch (e: any) {
       toast({ title: "Error", description: e.message || "Failed to create user", variant: "destructive" });
@@ -776,10 +829,6 @@ export default function Admin() {
     } catch (e: any) {
       toast({ title: "Error", description: e.message || "Failed to update user", variant: "destructive" });
     }
-  };
-
-  const toggleEditPerm = (key: string) => {
-    setEditUserPerms(prev => prev.includes(key) ? prev.filter(p => p !== key) : [...prev, key]);
   };
 
   const handleDeleteUser = async (id: number) => {
@@ -1463,24 +1512,7 @@ export default function Admin() {
                     </div>
                     <div className="space-y-2">
                       <p className="text-xs font-semibold text-violet-600 dark:text-violet-400">Permissions</p>
-                      <div className="flex flex-wrap gap-2">
-                        {Object.entries(permissionLabels).map(([key, label]) => (
-                          <label key={key} className={`flex items-center gap-2 text-xs cursor-pointer px-3 py-1.5 rounded-full border transition-colors ${
-                            newUserPerms.includes(key) 
-                              ? 'bg-violet-100 dark:bg-violet-900/30 border-violet-400 dark:border-violet-600 text-violet-700 dark:text-violet-300 font-semibold' 
-                              : 'bg-background border-border text-muted-foreground hover:bg-violet-50 dark:hover:bg-violet-950/20'
-                          }`}>
-                            <input
-                              type="checkbox"
-                              checked={newUserPerms.includes(key)}
-                              onChange={() => togglePerm(key)}
-                              className="rounded border-input sr-only"
-                              data-testid={`checkbox-perm-${key}`}
-                            />
-                            {label}
-                          </label>
-                        ))}
-                      </div>
+                      <PermissionPicker value={newUserPerms} onChange={setNewUserPerms} options={permissionOptions} testIdPrefix="checkbox-perm" />
                     </div>
                     <Button onClick={handleCreateUser} disabled={createUserMutation.isPending} className="bg-gradient-to-r from-violet-500 to-purple-500 hover:from-violet-600 hover:to-purple-600 border-0 shadow-md" data-testid="button-create-user">
                       {createUserMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4 mr-2" />}
@@ -1528,24 +1560,7 @@ export default function Admin() {
                         })()}
                         <div className="space-y-2">
                           <p className="text-xs font-semibold text-violet-600 dark:text-violet-400">Permissions</p>
-                          <div className="flex flex-wrap gap-2">
-                            {Object.entries(permissionLabels).map(([key, label]) => (
-                              <label key={key} className={`flex items-center gap-2 text-xs cursor-pointer px-3 py-1.5 rounded-full border transition-colors ${
-                                empUserPerms.includes(key) 
-                                  ? 'bg-violet-100 dark:bg-violet-900/30 border-violet-400 dark:border-violet-600 text-violet-700 dark:text-violet-300 font-semibold' 
-                                  : 'bg-background border-border text-muted-foreground hover:bg-violet-50 dark:hover:bg-violet-950/20'
-                              }`}>
-                                <input
-                                  type="checkbox"
-                                  checked={empUserPerms.includes(key)}
-                                  onChange={() => setEmpUserPerms(prev => prev.includes(key) ? prev.filter(p => p !== key) : [...prev, key])}
-                                  className="rounded border-input sr-only"
-                                  data-testid={`checkbox-emp-perm-${key}`}
-                                />
-                                {label}
-                              </label>
-                            ))}
-                          </div>
+                          <PermissionPicker value={empUserPerms} onChange={setEmpUserPerms} options={permissionOptions} testIdPrefix="checkbox-emp-perm" />
                         </div>
                         <Button onClick={handleCreateEmployeeUser} disabled={createUserMutation.isPending || !selectedEmployeeId} className="bg-gradient-to-r from-violet-500 to-purple-500 hover:from-violet-600 hover:to-purple-600 border-0 shadow-md" data-testid="button-create-employee-user">
                           {createUserMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4 mr-2" />}
@@ -1609,18 +1624,7 @@ export default function Admin() {
                                     ))}
                                   </select>
                                   <Input placeholder="New password (leave blank to keep)" value={editUserPassword} onChange={(e) => setEditUserPassword(e.target.value)} type="password" className="h-8 text-sm" data-testid="input-edit-password" />
-                                  <div className="flex flex-wrap gap-1">
-                                    {Object.entries(permissionLabels).map(([key, label]) => (
-                                      <label key={key} className={`flex items-center gap-1 text-[10px] cursor-pointer px-2 py-1 rounded-full border transition-colors ${
-                                        editUserPerms.includes(key)
-                                          ? 'bg-violet-100 dark:bg-violet-900/30 border-violet-400 text-violet-700 font-semibold'
-                                          : 'bg-background border-border text-muted-foreground'
-                                      }`}>
-                                        <input type="checkbox" checked={editUserPerms.includes(key)} onChange={() => toggleEditPerm(key)} className="sr-only" />
-                                        {label}
-                                      </label>
-                                    ))}
-                                  </div>
+                                  <PermissionPicker compact value={editUserPerms} onChange={setEditUserPerms} options={permissionOptions} testIdPrefix="checkbox-edit-perm" />
                                   <div className="flex gap-1">
                                     <Button size="sm" className="h-7 text-xs bg-green-600 hover:bg-green-700" onClick={handleUpdateUser} disabled={updateUserMutation.isPending} data-testid="button-save-user">
                                       {updateUserMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3 mr-1" />} Save
@@ -1718,18 +1722,7 @@ export default function Admin() {
                                 <option key={e.id} value={e.id}>{e.name} ({e.employeeCode})</option>
                               ))}
                             </select>
-                            <div className="flex flex-wrap gap-1">
-                              {Object.entries(permissionLabels).map(([key, label]) => (
-                                <label key={key} className={`flex items-center gap-1 text-[10px] cursor-pointer px-2 py-1 rounded-full border transition-colors ${
-                                  editUserPerms.includes(key)
-                                    ? 'bg-violet-100 dark:bg-violet-900/30 border-violet-400 text-violet-700 font-semibold'
-                                    : 'bg-background border-border text-muted-foreground'
-                                }`}>
-                                  <input type="checkbox" checked={editUserPerms.includes(key)} onChange={() => toggleEditPerm(key)} className="sr-only" />
-                                  {label}
-                                </label>
-                              ))}
-                            </div>
+                            <PermissionPicker compact value={editUserPerms} onChange={setEditUserPerms} options={permissionOptions} testIdPrefix="checkbox-edit-perm-m" />
                             <div className="flex gap-2">
                               <Button size="sm" className="h-8 text-xs bg-green-600 hover:bg-green-700 flex-1" onClick={handleUpdateUser} disabled={updateUserMutation.isPending} data-testid="button-save-user-mobile">
                                 {updateUserMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3 mr-1" />} Save

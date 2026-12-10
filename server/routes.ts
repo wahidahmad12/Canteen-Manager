@@ -5,6 +5,7 @@ import { calculatePfAndEsic, usesLegacyHra } from "../shared/payroll-utils";
 import { pool, db } from "./db";
 import { CLIENT_COUPON_TYPES } from "../shared/client-coupons";
 import { api } from "@shared/routes";
+import { apiPermissionKeys } from "@shared/permissions";
 import { calculateProfessionalTax } from "@shared/professional-tax";
 import { registerVendorRoutes } from "./vendor-routes";
 import { z } from "zod";
@@ -110,21 +111,45 @@ function requireAdmin(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-function requirePermission(perm: string) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    if (!req.session.userId) {
-      return res.status(401).json({ message: "Not authenticated" });
+// Loads the current user from the DB so permission changes apply without re-login.
+async function loadLiveUser(req: Request): Promise<{ role: string; clientName: string | null; permissions: string[] } | null> {
+  if (!req.session.userId) return null;
+  const user = await storage.getUserById(req.session.userId);
+  if (!user || !user.isActive) return null;
+  req.session.role = user.role;
+  req.session.clientName = user.clientName;
+  req.session.permissions = user.permissions ?? [];
+  return { role: user.role, clientName: user.clientName, permissions: user.permissions ?? [] };
+}
+
+// `group` is the fallback key; tab-owned API paths are resolved from API_TAB_RULES in shared/permissions.ts.
+function requirePermission(group: string) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = await loadLiveUser(req);
+      if (!user) {
+        return res.status(401).json({ message: "Not authenticated" });
+      }
+      if (user.role === "admin") {
+        return next();
+      }
+      const needed = apiPermissionKeys(req.path, group, req.method);
+      if (!needed.some(k => user.permissions.includes(k))) {
+        return res.status(403).json({ message: "You do not have permission to access this feature" });
+      }
+      next();
+    } catch (err) {
+      next(err);
     }
-    if (req.session.role === "admin") {
-      return next();
-    }
-    const perms = req.session.permissions || [];
-    if (!perms.includes(perm)) {
-      return res.status(403).json({ message: "You do not have permission to access this feature" });
-    }
-    next();
   };
 }
+
+// Sales invoice data is limited to the user's own client (admin sees all).
+function salesClientScope(req: Request): string | null {
+  if (req.session.role === "admin") return null;
+  return req.session.clientName ?? "";
+}
+
 
 function isPastMonth(month: number, year: number): boolean {
   const now = new Date();
@@ -226,7 +251,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/licence-agreements", requireAdmin, async (_req, res) => {
+  app.get("/api/licence-agreements", requirePermission("labour_licence_agreement"), async (_req, res) => {
     try {
       const [rows] = await pool.execute(
         `SELECT id, record_type AS recordType, client_name AS clientName,
@@ -244,7 +269,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/licence-agreements", requireAdmin, async (req, res) => {
+  app.post("/api/licence-agreements", requirePermission("labour_licence_agreement"), async (req, res) => {
     try {
       const {
         recordType, clientName, licenceName, licenceNumber, dateOfIssue,
@@ -284,7 +309,7 @@ export async function registerRoutes(
     }
   });
 
-  app.put("/api/licence-agreements/:id", requireAdmin, async (req, res) => {
+  app.put("/api/licence-agreements/:id", requirePermission("labour_licence_agreement"), async (req, res) => {
     try {
       const id = Number(req.params.id);
       const {
@@ -333,7 +358,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/licence-agreements/:id/attachment", requireAdmin, async (req, res) => {
+  app.get("/api/licence-agreements/:id/attachment", requirePermission("labour_licence_agreement"), async (req, res) => {
     try {
       const [rows]: any = await pool.execute(
         "SELECT attachment, attachment_name FROM licence_agreements WHERE id = ? AND attachment IS NOT NULL",
@@ -350,7 +375,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/licence-agreements/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/licence-agreements/:id", requirePermission("labour_licence_agreement"), async (req, res) => {
     try {
       const id = Number(req.params.id);
       if (!Number.isInteger(id) || id < 1) return res.status(400).json({ message: "Invalid record ID" });
@@ -539,17 +564,21 @@ export async function registerRoutes(
     });
   });
 
-  app.get(api.auth.me.path, (req, res) => {
+  app.get(api.auth.me.path, async (req, res) => {
     if (!req.session.userId) {
+      return res.status(401).json({ message: "Not authenticated" });
+    }
+    const live = await loadLiveUser(req);
+    if (!live) {
       return res.status(401).json({ message: "Not authenticated" });
     }
     res.json({
       id: req.session.userId,
       displayName: req.session.displayName,
-      role: req.session.role,
-      clientName: req.session.clientName,
+      role: live.role,
+      clientName: live.clientName,
       username: req.session.username || "",
-      permissions: req.session.permissions || [],
+      permissions: live.permissions,
       employeeId: req.session.employeeId || null,
     });
   });
@@ -1105,7 +1134,7 @@ export async function registerRoutes(
     res.json(invoices);
   });
 
-  app.get('/api/expense-items/stock-years', requireAuth, async (req, res) => {
+  app.get('/api/expense-items/stock-years', requirePermission('item_stock_report'), async (req, res) => {
     try { res.json(await storage.getExpenseItemStockYears()); }
     catch (e: any) { res.status(500).json({ error: e.message }); }
   });
@@ -1115,7 +1144,7 @@ export async function registerRoutes(
     catch (e: any) { res.status(500).json({ error: e.message }); }
   });
 
-  app.get('/api/expense-items/stock-report', requireAuth, async (req, res) => {
+  app.get('/api/expense-items/stock-report', requirePermission('item_stock_report'), async (req, res) => {
     try {
       const year = Number(req.query.year) || new Date().getFullYear();
       const category = req.query.category ? String(req.query.category) : undefined;
@@ -1411,7 +1440,7 @@ export async function registerRoutes(
   // ==========================================
 
   // 1. GET: Saare saved nominations
-  app.get("/api/nominations", async (req, res) => {
+  app.get("/api/nominations", requirePermission("labour_nomination_forms"), async (req, res) => {
     try {
       const { formType, employeeId } = req.query;
       const results = await db.select().from(employeeNominations);
@@ -1437,7 +1466,7 @@ export async function registerRoutes(
   });
 
   // 2. GET (Single)
-  app.get("/api/nominations/:id", async (req, res) => {
+  app.get("/api/nominations/:id", requirePermission("labour_nomination_forms"), async (req, res) => {
     try {
       const id = Number(req.params.id);
       const results = await db.select().from(employeeNominations).where(eq(employeeNominations.id, id));
@@ -1457,7 +1486,7 @@ export async function registerRoutes(
   });
 
   // 3. POST
-  app.post("/api/nominations", async (req, res) => {
+  app.post("/api/nominations", requirePermission("labour_nomination_forms"), async (req, res) => {
     try {
       const { nomination, nominees } = req.body;
       
@@ -1500,7 +1529,7 @@ export async function registerRoutes(
   });
 
   // 4. DELETE
-  app.delete("/api/nominations/:id", async (req, res) => {
+  app.delete("/api/nominations/:id", requirePermission("labour_nomination_forms"), async (req, res) => {
     try {
       const id = Number(req.params.id);
       await db.delete(nominationNominees).where(eq(nominationNominees.nominationId, id));
@@ -1582,7 +1611,7 @@ export async function registerRoutes(
   // ==========================================
   // EMPLOYEE MASTER API (GET ALL EMPLOYEES)
   // ==========================================
-  app.get("/api/employees", requireAuth, async (req, res) => {
+  app.get("/api/employees", requirePermission("labour_employee_master"), async (req, res) => {
     try {
       const clientName = effectiveClientName(req, req.query.clientName as string | undefined);
       if (clientName === false) {
@@ -1598,13 +1627,13 @@ export async function registerRoutes(
 
   registerEmployeeImportRoutes(app, storage, requireAdmin);
 
-  app.get("/api/employees/:id", requireAdmin, async (req, res) => {
+  app.get("/api/employees/:id", requirePermission("labour_employee_master"), async (req, res) => {
     const emp = await storage.getEmployee(Number(req.params.id));
     if (!emp) return res.status(404).json({ message: "Employee not found" });
     res.json(emp);
   });
 
-  app.get("/api/employees/:id/photo", requireAuth, async (req, res) => {
+  app.get("/api/employees/:id/photo", requirePermission("labour_employee_master"), async (req, res) => {
     const emp = await storage.getEmployee(Number(req.params.id));
     if (!emp) return res.status(404).json({ message: "Employee not found" });
     const clientName = effectiveClientName(req, undefined);
@@ -1614,7 +1643,7 @@ export async function registerRoutes(
     res.json({ photoData: await storage.getEmployeePhoto(emp.id) || "" });
   });
 
-  app.post("/api/employees", requireAdmin, async (req, res) => {
+  app.post("/api/employees", requirePermission("labour_employee_master"), async (req, res) => {
     try {
       const photoData = req.body?.photoData;
       if (photoData !== undefined && photoData !== null && photoData !== "" && (
@@ -1632,7 +1661,7 @@ export async function registerRoutes(
     }
   });
 
-  app.put("/api/employees/:id", requireAdmin, async (req, res) => {
+  app.put("/api/employees/:id", requirePermission("labour_employee_master"), async (req, res) => {
     try {
       const photoData = req.body?.photoData;
       if (photoData !== undefined && photoData !== null && photoData !== "" && (
@@ -1651,7 +1680,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/employees/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/employees/:id", requirePermission("labour_employee_master"), async (req, res) => {
     await storage.deleteEmployee(Number(req.params.id));
     res.status(204).send();
   });
@@ -1660,21 +1689,21 @@ export async function registerRoutes(
   // Leaves, Wages, Shifts, Reports, etc.) were kept exactly the same to ensure 
   // no other feature breaks. They are safely enclosed within registerRoutes.
 
-  app.get("/api/employees/face-descriptors", requireAuth, async (req, res) => {
+  app.get("/api/employees/face-descriptors", requirePermission("fingerprint_entry"), async (req, res) => {
     const { clientName } = req.query;
     if (!clientName) return res.status(400).json({ message: "clientName required" });
     const descriptors = await storage.getEmployeeFaceDescriptors(clientName as string);
     res.json(descriptors);
   });
 
-  app.put("/api/employees/:id/face", requireAuth, async (req, res) => {
+  app.put("/api/employees/:id/face", requirePermission("labour_employee_master"), async (req, res) => {
     const { faceDescriptor } = req.body;
     if (!faceDescriptor) return res.status(400).json({ message: "faceDescriptor required" });
     await storage.updateEmployeeFace(Number(req.params.id), faceDescriptor);
     res.json({ ok: true });
   });
 
-  app.get("/api/employees/:id/webauthn/credentials", requireAuth, async (req, res) => {
+  app.get("/api/employees/:id/webauthn/credentials", requirePermission("labour_employee_master"), async (req, res) => {
     const creds = await storage.getEmployeeWebAuthnCredentials(Number(req.params.id));
     res.json({ count: creds.length, registered: creds.length > 0 });
   });
@@ -1969,7 +1998,7 @@ export async function registerRoutes(
     res.json(logs);
   });
 
-  app.post("/api/daily-attendance", requireAdmin, async (req, res) => {
+  app.post("/api/daily-attendance", requirePermission("attendance_report"), async (req, res) => {
     try {
       const log = await storage.saveDailyAttendanceLog({ ...req.body, scannedBy: (req as any).user?.username });
       res.status(201).json(log);
@@ -1979,19 +2008,19 @@ export async function registerRoutes(
     }
   });
 
-  app.put("/api/daily-attendance/:id", requireAdmin, async (req, res) => {
+  app.put("/api/daily-attendance/:id", requirePermission("attendance_report"), async (req, res) => {
     const { status } = req.body;
     if (!status) return res.status(400).json({ message: "status required" });
     const log = await storage.updateDailyAttendanceLog(Number(req.params.id), status);
     res.json(log);
   });
 
-  app.delete("/api/daily-attendance/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/daily-attendance/:id", requirePermission("attendance_report"), async (req, res) => {
     await storage.deleteDailyAttendanceLog(Number(req.params.id));
     res.status(204).send();
   });
 
-  app.post("/api/daily-attendance/push-to-muster-roll", requireAdmin, async (req, res) => {
+  app.post("/api/daily-attendance/push-to-muster-roll", requirePermission("labour_muster_roll"), async (req, res) => {
     const { clientName, month, year } = req.body;
     if (!clientName || !month || !year) return res.status(400).json({ message: "clientName, month, year required" });
     const result = await storage.pushDailyAttendanceToMusterRoll(clientName, Number(month), Number(year));
@@ -2065,14 +2094,14 @@ export async function registerRoutes(
     res.json(await mergeOt(records, Number(month), Number(year)));
   });
 
-  app.get("/api/salary/:id", requireAdmin, async (req, res) => {
+  app.get("/api/salary/:id", requirePermission("labour_salary_register"), async (req, res) => {
     const record = await storage.getSalaryRecord(Number(req.params.id));
     if (!record) return res.status(404).json({ message: "Salary record not found" });
     const client = (await storage.getClientNames()).find(c => c.name === record.clientName);
     res.json(recalculateSalaryRecord(record, undefined, usesLegacyHra(record.clientName, client?.stateName)));
   });
 
-  app.post("/api/salary/generate", requireAdmin, async (req, res) => {
+  app.post("/api/salary/generate", requirePermission("labour_salary_register"), async (req, res) => {
     const { clientName, month, year, paidOn } = req.body;
     if (!clientName || !month || !year) return res.status(400).json({ message: "clientName, month, year required" });
     if (!isValidPaymentTimestamp(paidOn)) return res.status(400).json({ message: "Invalid payment date or time" });
@@ -2080,7 +2109,7 @@ export async function registerRoutes(
     res.json(records);
   });
 
-  app.put("/api/salary/paid-date", requireAdmin, async (req, res) => {
+  app.put("/api/salary/paid-date", requirePermission("labour_salary_register"), async (req, res) => {
     const { clientName, month, year, paidOn } = req.body;
     if (!clientName || !month || !year) return res.status(400).json({ message: "clientName, month, year required" });
     if (!isValidPaymentTimestamp(paidOn)) return res.status(400).json({ message: "Invalid payment date or time" });
@@ -2088,12 +2117,12 @@ export async function registerRoutes(
     res.json({ updated });
   });
 
-  app.put("/api/salary/:id", requireAdmin, async (req, res) => {
+  app.put("/api/salary/:id", requirePermission("labour_salary_register"), async (req, res) => {
     const record = await storage.saveSalaryRecord({ ...req.body, id: Number(req.params.id) });
     res.json(record);
   });
 
-  app.delete("/api/salary/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/salary/:id", requirePermission("labour_salary_register"), async (req, res) => {
     await storage.deleteSalaryRecord(Number(req.params.id));
     res.status(204).send();
   });
@@ -2149,22 +2178,22 @@ export async function registerRoutes(
     res.json(records);
   });
 
-  app.post("/api/overtime", requireAdmin, async (req, res) => {
+  app.post("/api/overtime", requirePermission("labour_registers"), async (req, res) => {
     const record = await storage.createOvertimeRecord(req.body);
     res.status(201).json(record);
   });
 
-  app.put("/api/overtime/:id", requireAdmin, async (req, res) => {
+  app.put("/api/overtime/:id", requirePermission("labour_registers"), async (req, res) => {
     const record = await storage.updateOvertimeRecordFull(Number(req.params.id), req.body);
     res.json(record);
   });
 
-  app.delete("/api/overtime/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/overtime/:id", requirePermission("labour_registers"), async (req, res) => {
     await storage.deleteOvertimeRecord(Number(req.params.id));
     res.status(204).send();
   });
 
-  app.post("/api/overtime/recalculate-rates", requireAdmin, async (req, res) => {
+  app.post("/api/overtime/recalculate-rates", requirePermission("labour_registers"), async (req, res) => {
     const { clientName } = req.body;
     if (!clientName) return res.status(400).json({ error: "clientName required" });
     const allOt = await storage.getOvertimeRecords(clientName);
@@ -2315,7 +2344,7 @@ export async function registerRoutes(
     res.json({ totalDaysInYear, weeklyOffs, paidHolidays, leavesAvailed, absences, actualDaysWorked, totalPresent, leaveEarned, dailyRate, amountOfWages });
   });
 
-  app.post("/api/leave-with-wages/generate", requireAdmin, async (req, res) => {
+  app.post("/api/leave-with-wages/generate", requirePermission("labour_leave_with_wages"), async (req, res) => {
     try {
       const employeeId = Number(req.body.employeeId);
       const clientName = req.body.clientName as string;
@@ -2443,7 +2472,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/leave-with-wages", requireAdmin, async (req, res) => {
+  app.post("/api/leave-with-wages", requirePermission("labour_leave_with_wages"), async (req, res) => {
     const { insertLeaveWithWagesSchema } = await import("@shared/schema");
     const parsed = insertLeaveWithWagesSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.message });
@@ -2451,7 +2480,7 @@ export async function registerRoutes(
     res.status(201).json(record);
   });
 
-  app.put("/api/leave-with-wages/:id", requireAdmin, async (req, res) => {
+  app.put("/api/leave-with-wages/:id", requirePermission("labour_leave_with_wages"), async (req, res) => {
     const { insertLeaveWithWagesSchema } = await import("@shared/schema");
     const parsed = insertLeaveWithWagesSchema.partial().safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.message });
@@ -2459,7 +2488,7 @@ export async function registerRoutes(
     res.json(record);
   });
 
-  app.delete("/api/leave-with-wages/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/leave-with-wages/:id", requirePermission("labour_leave_with_wages"), async (req, res) => {
     await storage.deleteLeaveWithWages(Number(req.params.id));
     res.status(204).send();
   });
@@ -2505,21 +2534,21 @@ export async function registerRoutes(
     res.status(204).send();
   });
 
-  app.get("/api/skill-wage-rates", requireAuth, async (req, res) => {
+  app.get("/api/skill-wage-rates", requirePermission("labour_skill_wage_rates"), async (req, res) => {
     const year = req.query.year ? Number(req.query.year) : undefined;
     const stateName = typeof req.query.stateName === "string" ? req.query.stateName : undefined;
     const rates = await storage.getSkillWageRates(year, stateName);
     res.json(rates);
   });
 
-  app.get("/api/skill-wage-rates/lookup", requireAuth, async (req, res) => {
+  app.get("/api/skill-wage-rates/lookup", requirePermission("labour_skill_wage_rates"), async (req, res) => {
     const { skillCategory, month, year, stateName } = req.query;
     if (!skillCategory || !month || !year) return res.status(400).json({ error: "skillCategory, month, year required" });
     const rate = await storage.getSkillWageRate(String(skillCategory), Number(month), Number(year), typeof stateName === "string" ? stateName : "");
     res.json(rate || null);
   });
 
-  app.post("/api/skill-wage-rates", requireAdmin, async (req, res) => {
+  app.post("/api/skill-wage-rates", requirePermission("labour_skill_wage_rates"), async (req, res) => {
     const { insertSkillWageRateSchema } = await import("@shared/schema");
     const parsed = insertSkillWageRateSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
@@ -2527,7 +2556,7 @@ export async function registerRoutes(
     res.json(rec);
   });
 
-  app.post("/api/skill-wage-rates/bulk", requireAdmin, async (req, res) => {
+  app.post("/api/skill-wage-rates/bulk", requirePermission("labour_skill_wage_rates"), async (req, res) => {
     const { rates } = req.body;
     if (!Array.isArray(rates)) return res.status(400).json({ error: "rates array required" });
     const { insertSkillWageRateSchema } = await import("@shared/schema");
@@ -2541,75 +2570,75 @@ export async function registerRoutes(
     res.json(results);
   });
 
-  app.delete("/api/skill-wage-rates/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/skill-wage-rates/:id", requirePermission("labour_skill_wage_rates"), async (req, res) => {
     await storage.deleteSkillWageRate(Number(req.params.id));
     res.status(204).send();
   });
 
-  app.get("/api/half-yearly-returns", requireAdmin, async (req, res) => {
+  app.get("/api/half-yearly-returns", requirePermission("labour_half_yearly_return"), async (req, res) => {
     const clientName = req.query.clientName as string | undefined;
     const records = await storage.getHalfYearlyReturns(clientName);
     res.json(records);
   });
 
-  app.get("/api/half-yearly-returns/lookup", requireAdmin, async (req, res) => {
+  app.get("/api/half-yearly-returns/lookup", requirePermission("labour_half_yearly_return"), async (req, res) => {
     const { clientName, halfYear, year } = req.query;
     if (!clientName || !halfYear || !year) return res.status(400).json({ message: "clientName, halfYear, year required" });
     const record = await storage.getHalfYearlyReturn(clientName as string, halfYear as string, Number(year));
     res.json(record || null);
   });
 
-  app.post("/api/half-yearly-returns", requireAdmin, async (req, res) => {
+  app.post("/api/half-yearly-returns", requirePermission("labour_half_yearly_return"), async (req, res) => {
     const record = await storage.saveHalfYearlyReturn(req.body);
     res.json(record);
   });
 
-  app.delete("/api/half-yearly-returns/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/half-yearly-returns/:id", requirePermission("labour_half_yearly_return"), async (req, res) => {
     await storage.deleteHalfYearlyReturn(Number(req.params.id));
     res.status(204).send();
   });
 
-  app.get("/api/bonus-returns/lookup", requireAdmin, async (req, res) => {
+  app.get("/api/bonus-returns/lookup", requirePermission("labour_bonus_return"), async (req, res) => {
     const { clientName, fyStartYear } = req.query;
     if (!clientName || !fyStartYear) return res.status(400).json({ message: "clientName and fyStartYear required" });
     const record = await storage.getBonusReturn(clientName as string, Number(fyStartYear));
     res.json(record || null);
   });
 
-  app.post("/api/bonus-returns", requireAdmin, async (req, res) => {
+  app.post("/api/bonus-returns", requirePermission("labour_bonus_return"), async (req, res) => {
     const record = await storage.saveBonusReturn(req.body);
     res.json(record);
   });
 
-  app.delete("/api/bonus-returns/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/bonus-returns/:id", requirePermission("labour_bonus_return"), async (req, res) => {
     await storage.deleteBonusReturn(Number(req.params.id));
     res.status(204).send();
   });
 
-  app.get("/api/letters", requireAdmin, async (req, res) => {
+  app.get("/api/letters", requirePermission("labour_letterhead"), async (req, res) => {
     const allLetters = await storage.getLetters();
     res.json(allLetters);
   });
 
-  app.get("/api/letters/next-serial", requireAdmin, async (req, res) => {
+  app.get("/api/letters/next-serial", requirePermission("labour_letterhead"), async (req, res) => {
     const nextSerial = await storage.getNextLetterSerialNumber();
     res.json({ nextSerial });
   });
 
-  app.get("/api/letters/:id", requireAdmin, async (req, res) => {
+  app.get("/api/letters/:id", requirePermission("labour_letterhead"), async (req, res) => {
     const letter = await storage.getLetter(Number(req.params.id));
     if (!letter) return res.status(404).json({ message: "Letter not found" });
     res.json(letter);
   });
 
-  app.post("/api/letters", requireAdmin, async (req, res) => {
+  app.post("/api/letters", requirePermission("labour_letterhead"), async (req, res) => {
     const { refNumber, letterDate, toName, toAddress, toGstin, subject, body, regards, clientName } = req.body;
     if (!refNumber || !letterDate) return res.status(400).json({ message: "refNumber and letterDate are required" });
     const letter = await storage.createLetter({ refNumber, letterDate, toName, toAddress, toGstin, subject, body, regards, clientName, createdBy: req.session.displayName || req.session.username || '' });
     res.status(201).json(letter);
   });
 
-  app.put("/api/letters/:id", requireAdmin, async (req, res) => {
+  app.put("/api/letters/:id", requirePermission("labour_letterhead"), async (req, res) => {
     const existing = await storage.getLetter(Number(req.params.id));
     if (!existing) return res.status(404).json({ message: "Letter not found" });
     const { refNumber, letterDate, toName, toAddress, toGstin, subject, body, regards, clientName } = req.body;
@@ -2617,12 +2646,12 @@ export async function registerRoutes(
     res.json(letter);
   });
 
-  app.delete("/api/letters/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/letters/:id", requirePermission("labour_letterhead"), async (req, res) => {
     await storage.deleteLetter(Number(req.params.id));
     res.status(204).send();
   });
 
-  app.get("/api/purchase-orders", requireAdmin, async (req, res) => {
+  app.get("/api/purchase-orders", requirePermission("sales_purchase_orders"), async (req, res) => {
     try {
       const pos = await storage.getPurchaseOrders();
       res.json(pos);
@@ -2631,13 +2660,13 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/purchase-orders/:id", requireAdmin, async (req, res) => {
+  app.get("/api/purchase-orders/:id", requirePermission("sales_purchase_orders"), async (req, res) => {
     const po = await storage.getPurchaseOrder(Number(req.params.id));
     if (!po) return res.status(404).json({ message: "Purchase order not found" });
     res.json(po);
   });
 
-  app.get("/api/purchase-orders/:id/balance", requireAdmin, async (req, res) => {
+  app.get("/api/purchase-orders/:id/balance", requirePermission("sales_purchase_orders"), async (req, res) => {
     try {
       const po = await storage.getPurchaseOrder(Number(req.params.id));
       if (!po) return res.status(404).json({ message: "Purchase order not found" });
@@ -2651,7 +2680,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/purchase-orders", requireAdmin, async (req, res) => {
+  app.post("/api/purchase-orders", requirePermission("sales_purchase_orders"), async (req, res) => {
     try {
       const { poNumber, poDate, poAmount, clientName } = req.body;
       if (!poNumber || !poDate || !clientName) {
@@ -2672,7 +2701,7 @@ export async function registerRoutes(
     }
   });
 
-  app.put("/api/purchase-orders/:id", requireAdmin, async (req, res) => {
+  app.put("/api/purchase-orders/:id", requirePermission("sales_purchase_orders"), async (req, res) => {
     try {
       const existing = await storage.getPurchaseOrder(Number(req.params.id));
       if (!existing) return res.status(404).json({ message: "Purchase order not found" });
@@ -2710,7 +2739,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/purchase-orders/:id/close", requireAdmin, async (req, res) => {
+  app.post("/api/purchase-orders/:id/close", requirePermission("sales_purchase_orders"), async (req, res) => {
     try {
       const existing = await storage.getPurchaseOrder(Number(req.params.id));
       if (!existing) return res.status(404).json({ message: "Purchase order not found" });
@@ -2728,7 +2757,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/purchase-orders/:id/reopen", requireAdmin, async (req, res) => {
+  app.post("/api/purchase-orders/:id/reopen", requirePermission("sales_purchase_orders"), async (req, res) => {
     try {
       const existing = await storage.getPurchaseOrder(Number(req.params.id));
       if (!existing) return res.status(404).json({ message: "Purchase order not found" });
@@ -2764,8 +2793,9 @@ export async function registerRoutes(
 
   app.get("/api/sales-invoices", requirePermission("salesinvoice"), async (req, res) => {
     try {
+      const scope = salesClientScope(req);
       const invoices = await storage.getSalesInvoices();
-      res.json(invoices);
+      res.json(scope === null ? invoices : invoices.filter(inv => inv.clientName === scope));
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -2773,13 +2803,16 @@ export async function registerRoutes(
 
   app.get("/api/sales-invoices/:id", requirePermission("salesinvoice"), async (req, res) => {
     const invoice = await storage.getSalesInvoice(Number(req.params.id));
-    if (!invoice) return res.status(404).json({ message: "Sales invoice not found" });
+    const scope = salesClientScope(req);
+    if (!invoice || (scope !== null && invoice.clientName !== scope)) return res.status(404).json({ message: "Sales invoice not found" });
     res.json(invoice);
   });
 
   app.post("/api/sales-invoices", requirePermission("salesinvoice"), async (req, res) => {
     try {
       const { clientName, billDate, billNumber, billAmount, gstPercent, gstAmount, totalBillAmount, tdsPercent, tdsAmount, paymentReceivedDate,       paymentReceivedAmount, utrNo, poId, poIds, bypassPO } = req.body;
+      const createScope = salesClientScope(req);
+      if (createScope !== null && clientName !== createScope) return res.status(403).json({ message: "You can only create invoices for your own client" });
       const branchSnapshot = z.object({ branchName: z.string().max(255).nullable().optional(), branchAddress: z.string().nullable().optional(), branchGstNo: z.string().max(500).nullable().optional() }).safeParse(req.body);
       if (!branchSnapshot.success) return res.status(400).json({ message: "Invalid branch details" });
       if (!clientName || !billDate || !billNumber) {
@@ -2843,6 +2876,9 @@ export async function registerRoutes(
     try {
       const existing = await storage.getSalesInvoice(Number(req.params.id));
       if (!existing) return res.status(404).json({ message: "Sales invoice not found" });
+      const scope = salesClientScope(req);
+      if (scope !== null && existing.clientName !== scope) return res.status(404).json({ message: "Sales invoice not found" });
+      if (scope !== null && req.body?.clientName !== undefined && req.body.clientName !== scope) return res.status(403).json({ message: "You can only save invoices for your own client" });
       const branchSnapshot = z.object({ branchName: z.string().max(255).nullable().optional(), branchAddress: z.string().nullable().optional(), branchGstNo: z.string().max(500).nullable().optional() }).safeParse(req.body);
       if (!branchSnapshot.success) return res.status(400).json({ message: "Invalid branch details" });
       const { clientName, billDate, billNumber, billAmount, gstPercent, gstAmount, totalBillAmount, tdsPercent, tdsAmount, paymentReceivedDate,       paymentReceivedAmount, utrNo, poId, poIds, bypassPO } = req.body;
@@ -2997,7 +3033,7 @@ export async function registerRoutes(
     res.status(204).send();
   });
 
-  app.get("/api/pankaj-reports", requireAdmin, async (req, res) => {
+  app.get("/api/pankaj-reports", requirePermission("sales_pankaj_report"), async (req, res) => {
     const month = Number(req.query.month);
     const year = Number(req.query.year);
     if (!month || !year) return res.status(400).json({ error: "month and year required" });
@@ -3005,7 +3041,7 @@ export async function registerRoutes(
     res.json(reports);
   });
 
-  app.post("/api/pankaj-reports", requireAdmin, async (req, res) => {
+  app.post("/api/pankaj-reports", requirePermission("sales_pankaj_report"), async (req, res) => {
     try {
       const validated = insertPankajReportSchema.parse(req.body);
       const report = await storage.savePankajReport(validated);
@@ -3015,7 +3051,7 @@ export async function registerRoutes(
     }
   });
 
-  app.put("/api/pankaj-reports/:id", requireAdmin, async (req, res) => {
+  app.put("/api/pankaj-reports/:id", requirePermission("sales_pankaj_report"), async (req, res) => {
     try {
       const validated = insertPankajReportSchema.partial().parse(req.body);
       const report = await storage.updatePankajReport(Number(req.params.id), validated);
@@ -3875,52 +3911,52 @@ export async function registerRoutes(
     } catch (err: any) { res.status(400).json({ message: err.message }); }
   });
 
-  app.get('/api/daily-pnl/entry', requireAdmin, async (req, res) => {
+  app.get('/api/daily-pnl/entry', requirePermission('daily_pnl'), async (req, res) => {
     const date = String(req.query.date || '');
     const clientName = String(req.query.client || 'KPF');
     if (!date) return res.status(400).json({ error: 'date required' });
     const entry = await storage.getDailyPnlEntry(date, clientName);
     res.json(entry ?? null);
   });
-  app.post('/api/daily-pnl/entry', requireAdmin, async (req, res) => {
+  app.post('/api/daily-pnl/entry', requirePermission('daily_pnl'), async (req, res) => {
     const id = await storage.saveDailyPnlEntry(req.body);
     res.json({ id });
   });
-  app.get('/api/daily-pnl/month-summary', requireAdmin, async (req, res) => {
+  app.get('/api/daily-pnl/month-summary', requirePermission('daily_pnl'), async (req, res) => {
     const month = Number(req.query.month) || new Date().getMonth() + 1;
     const year = Number(req.query.year) || new Date().getFullYear();
     res.json(await storage.getDailyPnlMonthSummary(month, year));
   });
-  app.get('/api/daily-pnl/monthly-report', requireAdmin, async (req, res) => {
+  app.get('/api/daily-pnl/monthly-report', requirePermission('daily_pnl'), async (req, res) => {
     const year = Number(req.query.year) || new Date().getFullYear();
     const clientName = req.query.client ? String(req.query.client) : undefined;
     res.json(await storage.getDailyPnlMonthlySummary(year, clientName));
   });
-  app.get('/api/daily-pnl/yearly-report', requireAdmin, async (req, res) => {
+  app.get('/api/daily-pnl/yearly-report', requirePermission('daily_pnl'), async (req, res) => {
     const clientName = req.query.client ? String(req.query.client) : undefined;
     res.json(await storage.getDailyPnlYearlySummary(clientName));
   });
-  app.get('/api/daily-pnl/prev-balance', requireAdmin, async (req, res) => {
+  app.get('/api/daily-pnl/prev-balance', requirePermission('daily_pnl'), async (req, res) => {
     const date = String(req.query.date || '');
     const clientName = String(req.query.client || 'KPF');
     if (!date) return res.json({ balance: 0 });
     const balance = await storage.getPrevDailyPnlBalance(date, clientName);
     res.json({ balance });
   });
-  app.get('/api/daily-pnl/cash-seal', requireAdmin, async (req, res) => {
+  app.get('/api/daily-pnl/cash-seal', requirePermission('daily_pnl'), async (req, res) => {
     const date = String(req.query.date || '');
     if (!date) return res.json(null);
     const cs = await storage.getCashSealForDate(date);
     res.json(cs ?? null);
   });
-  app.get('/api/daily-pnl/last-price', requireAdmin, async (req, res) => {
+  app.get('/api/daily-pnl/last-price', requirePermission('daily_pnl'), async (req, res) => {
     const item = String(req.query.item || '');
     if (!item) return res.json({ price: 0 });
     const price = await storage.getLastPurchasePrice(item);
     res.json({ price });
   });
 
-  app.get('/api/date-entry-rates', requireAuth, async (req, res) => {
+  app.get('/api/date-entry-rates', requirePermission('dateentry_ubl'), async (req, res) => {
     try {
       const client = String(req.query.client || '') as RateClient;
       const year = Number(req.query.year);
@@ -4204,11 +4240,11 @@ export async function registerRoutes(
     }
     return out;
   };
-  app.get('/api/fixed-assets', requireAuth, async (_req, res) => {
+  app.get('/api/fixed-assets', requirePermission('fixed_assets'), async (_req, res) => {
     try { res.json(await storage.getFixedAssets()); }
     catch (err: any) { res.status(500).json({ message: err.message }); }
   });
-  app.post('/api/fixed-assets', requireAdmin, async (req, res) => {
+  app.post('/api/fixed-assets', requirePermission('fixed_assets'), async (req, res) => {
     try {
       const v = validateFixedAsset(req.body);
       if (v.error) return res.status(400).json({ message: v.error });
@@ -4218,7 +4254,7 @@ export async function registerRoutes(
       res.status(500).json({ message: err.message });
     }
   });
-  app.put('/api/fixed-assets/:id', requireAdmin, async (req, res) => {
+  app.put('/api/fixed-assets/:id', requirePermission('fixed_assets'), async (req, res) => {
     try {
       const v = validateFixedAsset(req.body, true);
       if (v.error) return res.status(400).json({ message: v.error });
@@ -4230,16 +4266,16 @@ export async function registerRoutes(
       res.status(500).json({ message: err.message });
     }
   });
-  app.delete('/api/fixed-assets/:id', requireAdmin, async (req, res) => {
+  app.delete('/api/fixed-assets/:id', requirePermission('fixed_assets'), async (req, res) => {
     try { await storage.deleteFixedAsset(Number(req.params.id)); res.json({ success: true }); }
     catch (err: any) { res.status(500).json({ message: err.message }); }
   });
 
-  app.get('/api/fixed-asset-options', requireAuth, async (_req, res) => {
+  app.get('/api/fixed-asset-options', requirePermission('fixed_assets'), async (_req, res) => {
     try { res.json(await storage.getFixedAssetOptions()); }
     catch (err: any) { res.status(500).json({ message: err.message }); }
   });
-  app.post('/api/fixed-asset-options', requireAdmin, async (req, res) => {
+  app.post('/api/fixed-asset-options', requirePermission('fixed_assets'), async (req, res) => {
     try {
       const optionType = String(req.body.optionType || '').trim();
       const name = String(req.body.name || '').trim().slice(0, 200);
@@ -4251,7 +4287,7 @@ export async function registerRoutes(
       res.status(500).json({ message: err.message });
     }
   });
-  app.put('/api/fixed-asset-options/:id', requireAdmin, async (req, res) => {
+  app.put('/api/fixed-asset-options/:id', requirePermission('fixed_assets'), async (req, res) => {
     try {
       const name = String(req.body.name || '').trim().slice(0, 200);
       if (!name) return res.status(400).json({ message: 'Name is required' });
@@ -4263,7 +4299,7 @@ export async function registerRoutes(
       res.status(500).json({ message: err.message });
     }
   });
-  app.delete('/api/fixed-asset-options/:id', requireAdmin, async (req, res) => {
+  app.delete('/api/fixed-asset-options/:id', requirePermission('fixed_assets'), async (req, res) => {
     try { await storage.deleteFixedAssetOption(Number(req.params.id)); res.json({ success: true }); }
     catch (err: any) { res.status(500).json({ message: err.message }); }
   });
@@ -4306,18 +4342,18 @@ export async function registerRoutes(
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
 
-  app.get('/api/shift-duties', requireAuth, async (req, res) => {
+  app.get('/api/shift-duties', requirePermission('labour_shift_duty'), async (req, res) => {
     try {
       const month = Number(req.query.month) || new Date().getMonth() + 1;
       const year = Number(req.query.year) || new Date().getFullYear();
       res.json(await storage.getShiftDuties(month, year));
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
-  app.post('/api/shift-duties', requireAuth, async (req, res) => {
+  app.post('/api/shift-duties', requirePermission('labour_shift_duty'), async (req, res) => {
     try { res.json(await storage.upsertShiftDuty(req.body)); }
     catch (err: any) { res.status(500).json({ message: err.message }); }
   });
-  app.get('/api/shift-duties/employee/:employeeId', requireAuth, async (req, res) => {
+  app.get('/api/shift-duties/employee/:employeeId', requirePermission('labour_shift_duty'), async (req, res) => {
     try {
       const month = Number(req.query.month) || new Date().getMonth() + 1;
       const year = Number(req.query.year) || new Date().getFullYear();
@@ -4509,7 +4545,7 @@ export async function registerRoutes(
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
 
-  app.get('/api/bom-items', requireAuth, async (req, res) => {
+  app.get('/api/bom-items', requirePermission('bom'), async (req, res) => {
     try {
       const clientName = String(req.query.clientName || '');
       const mealType = String(req.query.mealType || '');
@@ -4518,7 +4554,7 @@ export async function registerRoutes(
       res.json(await storage.getBomItems(clientNames, mealType));
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
-  app.post('/api/bom-items/copy', requireAdmin, async (req, res) => {
+  app.post('/api/bom-items/copy', requirePermission('bom'), async (req, res) => {
     try {
       const { fromClient, fromMealType, toClient, toMealType } = req.body;
       if (!fromClient || !fromMealType || !toClient || !toMealType)
@@ -4527,20 +4563,20 @@ export async function registerRoutes(
       res.json({ count });
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
-  app.post('/api/bom-items', requireAuth, async (req, res) => {
+  app.post('/api/bom-items', requirePermission('bom'), async (req, res) => {
     try { res.status(201).json(await storage.createBomItem(req.body)); }
     catch (err: any) { res.status(500).json({ message: err.message }); }
   });
-  app.put('/api/bom-items/:id', requireAuth, async (req, res) => {
+  app.put('/api/bom-items/:id', requirePermission('bom'), async (req, res) => {
     try { res.json(await storage.updateBomItem(Number(req.params.id), req.body)); }
     catch (err: any) { res.status(500).json({ message: err.message }); }
   });
-  app.delete('/api/bom-items/:id', requireAuth, async (req, res) => {
+  app.delete('/api/bom-items/:id', requirePermission('bom'), async (req, res) => {
     try { await storage.deleteBomItem(Number(req.params.id)); res.status(204).send(); }
     catch (err: any) { res.status(500).json({ message: err.message }); }
   });
 
-  app.get('/api/weekly-menu', requireAuth, async (req, res) => {
+  app.get('/api/weekly-menu', requirePermission('weekly_bom'), async (req, res) => {
     try {
       await storage.ensureWeeklyMenuTable();
       const clientName = String(req.query.clientName || '');
@@ -4548,32 +4584,32 @@ export async function registerRoutes(
       res.json(await storage.getWeeklyMenu(clientName));
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
-  app.post('/api/weekly-menu', requireAuth, async (req, res) => {
+  app.post('/api/weekly-menu', requirePermission('weekly_bom'), async (req, res) => {
     try {
       await storage.ensureWeeklyMenuTable();
       res.status(201).json(await storage.saveWeeklyMenuItem(req.body));
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
-  app.put('/api/weekly-menu/:id', requireAuth, async (req, res) => {
+  app.put('/api/weekly-menu/:id', requirePermission('weekly_bom'), async (req, res) => {
     try { res.json(await storage.updateWeeklyMenuItem(Number(req.params.id), req.body)); }
     catch (err: any) { res.status(500).json({ message: err.message }); }
   });
- app.put('/api/weekly-menu/:id', requireAuth, async (req, res) => {
+ app.put('/api/weekly-menu/:id', requirePermission('weekly_bom'), async (req, res) => {
     try { res.json(await storage.updateWeeklyMenuItem(Number(req.params.id), req.body)); }
     catch (err: any) { res.status(500).json({ message: err.message }); }
   });
-  app.delete('/api/weekly-menu/:id', requireAuth, async (req, res) => {
+  app.delete('/api/weekly-menu/:id', requirePermission('weekly_bom'), async (req, res) => {
     try { await storage.deleteWeeklyMenuItem(Number(req.params.id)); res.status(204).send(); }
     catch (err: any) { res.status(500).json({ message: err.message }); }
   });
-  app.get('/api/weekly-menu-rates', requireAuth, async (req, res) => {
+  app.get('/api/weekly-menu-rates', requirePermission('weekly_bom'), async (req, res) => {
     try {
       const clientName = String(req.query.clientName || '');
       if (!clientName) return res.status(400).json({ message: 'clientName required' });
       res.json(await storage.getWeeklyMenuRates(clientName));
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
-  app.post('/api/weekly-menu-rates', requireAuth, async (req, res) => {
+  app.post('/api/weekly-menu-rates', requirePermission('weekly_bom'), async (req, res) => {
     try {
       const { clientName, ingredientName, unit, rate } = req.body;
       await storage.upsertWeeklyMenuRate(clientName, ingredientName, unit, parseFloat(rate) || 0);
@@ -4581,7 +4617,7 @@ export async function registerRoutes(
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
 
-  app.get('/api/monthly-pnl', requireAuth, async (req, res) => {
+  app.get('/api/monthly-pnl', requirePermission('monthly_pnl'), async (req, res) => {
     try {
       const month = parseInt(req.query.month as string);
       const year = parseInt(req.query.year as string);
@@ -4606,6 +4642,8 @@ async function seedDatabase() {
     const { dbReady } = await import("./db");
     await dbReady;
     await storage.seedAdminUser();
+    const migratedUsers = await storage.migrateLegacyPermissions();
+    if (migratedUsers > 0) console.info(`[permissions] migrated tab permissions for ${migratedUsers} user(s)`);
 
     const vegetableNames = [
       "Potato", "Onion", "Tomato", "Green Chilli", "Ginger", "Garlic", 

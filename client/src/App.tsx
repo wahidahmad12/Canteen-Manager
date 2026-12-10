@@ -62,6 +62,7 @@ import ContractorMealsPage from "./pages/contractor-meals";
 import AttendanceKiosk from "./pages/attendance-kiosk";
 import Login from "./pages/login";
 import { useCurrentUser } from "./hooks/use-reports";
+import { hasAnyPermission, SALES_PERMISSION_KEYS } from "@shared/permissions";
 import { LanguageProvider } from "./contexts/language-context";
 import logoImg from "@assets/logo1_1771660912341.png";
 
@@ -99,10 +100,10 @@ function SplashScreen() {
   );
 }
 
-function PermRoute({ perm, children }: { perm: string; children: React.ReactNode }) {
+function PermRoute({ perm, children }: { perm: string | string[]; children: React.ReactNode }) {
   const { data: user } = useCurrentUser();
-  const perms = user?.role === 'admin' ? ['expense', 'cashseal', 'inventory', 'menu', 'purchase', 'labour', 'salesinvoice', 'attendance', 'meal_register'] : (user?.permissions || []);
-  if (!perms.includes(perm)) return <Redirect to="/" />;
+  const keys = Array.isArray(perm) ? perm : [perm];
+  if (!hasAnyPermission(user, keys)) return <Redirect to="/" />;
   return <>{children}</>;
 }
 
@@ -131,54 +132,54 @@ function AuthenticatedRouter() {
       <Route path="/cash-seal">{() => <PermRoute perm="cashseal"><CashSeal /></PermRoute>}</Route>
       <Route path="/inventory/:id/pdf">{() => <PermRoute perm="inventory"><InventoryPDF /></PermRoute>}</Route>
       <Route path="/inventory">{() => <PermRoute perm="inventory"><DailyInventory /></PermRoute>}</Route>
-      <Route path="/menu">{() => <PermRoute perm="menu"><MenuManager /></PermRoute>}</Route>
-      <Route path="/purchase-request">{() => <PermRoute perm="purchase"><PurchaseRequest /></PermRoute>}</Route>
-      <Route path="/purchase-request/:id/pdf">{() => <PermRoute perm="purchase"><PurchaseRequestPDF /></PermRoute>}</Route>
+      <Route path="/menu">{() => <PermRoute perm="menu_manager"><MenuManager /></PermRoute>}</Route>
+      <Route path="/purchase-request">{() => <PermRoute perm="purchase_request"><PurchaseRequest /></PermRoute>}</Route>
+      <Route path="/purchase-request/:id/pdf">{() => <PermRoute perm="purchase_request"><PurchaseRequestPDF /></PermRoute>}</Route>
       <Route path="/purchase-request/:id/review">{() => <AdminOnlyRoute><PurchaseRequestReview /></AdminOnlyRoute>}</Route>
-      <Route path="/purchase-invoice">{() => <PermRoute perm="purchase"><PurchaseInvoice key="new" /></PermRoute>}</Route>
-      <Route path="/purchase-invoice/from/:prId">{({ prId }) => <PermRoute perm="purchase"><PurchaseInvoice key={`from-${prId}`} /></PermRoute>}</Route>
-      <Route path="/purchase-invoice/:id/duplicate">{({ id }) => <PermRoute perm="purchase"><PurchaseInvoice key={`duplicate-${id}`} /></PermRoute>}</Route>
-      <Route path="/purchase-invoice/:id/edit">{({ id }) => <PermRoute perm="purchase"><PurchaseInvoice key={`edit-${id}`} /></PermRoute>}</Route>
-      <Route path="/purchase-invoice/:id/pdf">{() => <PermRoute perm="purchase"><PurchaseInvoicePDF /></PermRoute>}</Route>
+      <Route path="/purchase-invoice">{() => <PermRoute perm="purchase_invoice"><PurchaseInvoice key="new" /></PermRoute>}</Route>
+      <Route path="/purchase-invoice/from/:prId">{({ prId }) => <PermRoute perm="purchase_invoice"><PurchaseInvoice key={`from-${prId}`} /></PermRoute>}</Route>
+      <Route path="/purchase-invoice/:id/duplicate">{({ id }) => <PermRoute perm="purchase_invoice"><PurchaseInvoice key={`duplicate-${id}`} /></PermRoute>}</Route>
+      <Route path="/purchase-invoice/:id/edit">{({ id }) => <PermRoute perm="purchase_invoice"><PurchaseInvoice key={`edit-${id}`} /></PermRoute>}</Route>
+      <Route path="/purchase-invoice/:id/pdf">{() => <PermRoute perm="purchase_invoice"><PurchaseInvoicePDF /></PermRoute>}</Route>
       <Route path="/vendor-report">{() => <AdminOnlyRoute><VendorReport /></AdminOnlyRoute>}</Route>
-      <Route path="/employee-master">{() => <AdminOnlyRoute><EmployeeMaster /></AdminOnlyRoute>}</Route>
-      <Route path="/licence-agreements">{() => <AdminOnlyRoute><LicenceAgreementsPage /></AdminOnlyRoute>}</Route>
+      <Route path="/employee-master">{() => <PermRoute perm="labour_employee_master"><EmployeeMaster /></PermRoute>}</Route>
+      <Route path="/licence-agreements">{() => <PermRoute perm="labour_licence_agreement"><LicenceAgreementsPage /></PermRoute>}</Route>
       <Route path="/canteen-coupons">{() => <AdminOnlyRoute><CanteenCouponsPage /></AdminOnlyRoute>}</Route>
-      <Route path="/meal-register">{() => <PermRoute perm="meal_register"><MealRegisterPage /></PermRoute>}</Route>
-      <Route path="/meal-diners">{() => <PermRoute perm="meal_register"><MealDinersPage /></PermRoute>}</Route>
-      <Route path="/muster-roll" component={MusterRoll} />
-      <Route path="/salary" component={Salary} />
-      <Route path="/salary/:id/slip" component={WageSlip} />
-      <Route path="/salary-calculation-state-wise" component={SalaryCalculationStateWise} />
-      <Route path="/registers" component={Registers} />
-      <Route path="/form-xiii" component={FormXIII} />
-      <Route path="/form-xiv/:id" component={FormXIV} />
-      <Route path="/form-xv/:id" component={FormXV} />
-      <Route path="/form-vi-a" component={FormVIA} />
-      <Route path="/nomination-forms" component={NominationFormsPage} />
-      <Route path="/bonus-return" component={BonusReturn} />
-      <Route path="/half-yearly-return" component={HalfYearlyReturn} />
-      <Route path="/leave-with-wages" component={LeaveWithWages} />
-      <Route path="/skill-wage-rates">{() => <AdminOnlyRoute><SkillWageRates /></AdminOnlyRoute>}</Route>
-      <Route path="/shift-duty">{() => <AdminOnlyRoute><ShiftDuty /></AdminOnlyRoute>}</Route>
-      <Route path="/epfo-esic" component={EpfoEsic} />
-      <Route path="/letterhead" component={LetterheadPage} />
-      <Route path="/ptax-report" component={PtaxReport} />
-      <Route path="/sales-invoice" component={SalesInvoicePage} />
-      <Route path="/sales-dashboard" component={SalesDashboard} />
-      <Route path="/daily-pnl" component={DailyPnlPage} />
-      <Route path="/monthly-pnl" component={MonthlyPnlPage} />
+      <Route path="/meal-register">{() => <PermRoute perm="canteen_register"><MealRegisterPage /></PermRoute>}</Route>
+      <Route path="/meal-diners">{() => <PermRoute perm="canteen_employee_master"><MealDinersPage /></PermRoute>}</Route>
+      <Route path="/muster-roll">{() => <PermRoute perm="labour_muster_roll"><MusterRoll /></PermRoute>}</Route>
+      <Route path="/salary">{() => <PermRoute perm="labour_salary_register"><Salary /></PermRoute>}</Route>
+      <Route path="/salary/:id/slip">{() => <PermRoute perm="labour_salary_register"><WageSlip /></PermRoute>}</Route>
+      <Route path="/salary-calculation-state-wise">{() => <PermRoute perm="labour_salary_state_wise"><SalaryCalculationStateWise /></PermRoute>}</Route>
+      <Route path="/registers">{() => <PermRoute perm="labour_registers"><Registers /></PermRoute>}</Route>
+      <Route path="/form-xiii">{() => <PermRoute perm="labour_form_xiii"><FormXIII /></PermRoute>}</Route>
+      <Route path="/form-xiv/:id">{() => <PermRoute perm="labour_registers"><FormXIV /></PermRoute>}</Route>
+      <Route path="/form-xv/:id">{() => <PermRoute perm="labour_registers"><FormXV /></PermRoute>}</Route>
+      <Route path="/form-vi-a">{() => <PermRoute perm="labour_form_vi_a"><FormVIA /></PermRoute>}</Route>
+      <Route path="/nomination-forms">{() => <PermRoute perm="labour_nomination_forms"><NominationFormsPage /></PermRoute>}</Route>
+      <Route path="/bonus-return">{() => <PermRoute perm="labour_bonus_return"><BonusReturn /></PermRoute>}</Route>
+      <Route path="/half-yearly-return">{() => <PermRoute perm="labour_half_yearly_return"><HalfYearlyReturn /></PermRoute>}</Route>
+      <Route path="/leave-with-wages">{() => <PermRoute perm="labour_leave_with_wages"><LeaveWithWages /></PermRoute>}</Route>
+      <Route path="/skill-wage-rates">{() => <PermRoute perm="labour_skill_wage_rates"><SkillWageRates /></PermRoute>}</Route>
+      <Route path="/shift-duty">{() => <PermRoute perm="labour_shift_duty"><ShiftDuty /></PermRoute>}</Route>
+      <Route path="/epfo-esic">{() => <PermRoute perm="labour_epfo_esic"><EpfoEsic /></PermRoute>}</Route>
+      <Route path="/letterhead">{() => <PermRoute perm="labour_letterhead"><LetterheadPage /></PermRoute>}</Route>
+      <Route path="/ptax-report">{() => <PermRoute perm="labour_ptax_report"><PtaxReport /></PermRoute>}</Route>
+      <Route path="/sales-invoice">{() => <PermRoute perm={SALES_PERMISSION_KEYS}><SalesInvoicePage /></PermRoute>}</Route>
+      <Route path="/sales-dashboard">{() => <PermRoute perm="sales_invoices"><SalesDashboard /></PermRoute>}</Route>
+      <Route path="/daily-pnl">{() => <PermRoute perm="daily_pnl"><DailyPnlPage /></PermRoute>}</Route>
+      <Route path="/monthly-pnl">{() => <PermRoute perm="monthly_pnl"><MonthlyPnlPage /></PermRoute>}</Route>
       <Route path="/yearly-client-report">{() => <AdminOnlyRoute><YearlyClientReport /></AdminOnlyRoute>}</Route>
-      <Route path="/bom" component={BomPage} />
-      <Route path="/weekly-bom" component={WeeklyBomPage} />
-      <Route path="/price-history">{() => <PermRoute perm="purchase"><PriceHistoryPage /></PermRoute>}</Route>
-      <Route path="/item-stock-report">{() => <PermRoute perm="purchase"><ItemStockReportPage /></PermRoute>}</Route>
-      <Route path="/contractor-meals">{() => <PermRoute perm="salesinvoice"><ContractorMealsPage /></PermRoute>}</Route>
-      <Route path="/fixed-assets" component={FixedAssetsPage} />
-      <Route path="/depreciation-report" component={DepreciationReportPage} />
-      <Route path="/qr-scanner" component={QrScannerPage} />
-      <Route path="/daily-attendance">{() => <PermRoute perm="attendance"><DailyAttendancePage /></PermRoute>}</Route>
-      <Route path="/attendance-report">{() => <PermRoute perm="attendance"><AttendanceReportPage /></PermRoute>}</Route>
+      <Route path="/bom">{() => <PermRoute perm="bom"><BomPage /></PermRoute>}</Route>
+      <Route path="/weekly-bom">{() => <PermRoute perm="weekly_bom"><WeeklyBomPage /></PermRoute>}</Route>
+      <Route path="/price-history">{() => <PermRoute perm="price_history"><PriceHistoryPage /></PermRoute>}</Route>
+      <Route path="/item-stock-report">{() => <PermRoute perm="item_stock_report"><ItemStockReportPage /></PermRoute>}</Route>
+      <Route path="/contractor-meals">{() => <PermRoute perm="contractor_meal_entry"><ContractorMealsPage /></PermRoute>}</Route>
+      <Route path="/fixed-assets">{() => <PermRoute perm="fixed_assets"><FixedAssetsPage /></PermRoute>}</Route>
+      <Route path="/depreciation-report">{() => <PermRoute perm="fixed_assets"><DepreciationReportPage /></PermRoute>}</Route>
+      <Route path="/qr-scanner">{() => <PermRoute perm="qr_scanner"><QrScannerPage /></PermRoute>}</Route>
+      <Route path="/daily-attendance">{() => <PermRoute perm="fingerprint_entry"><DailyAttendancePage /></PermRoute>}</Route>
+      <Route path="/attendance-report">{() => <PermRoute perm="attendance_report"><AttendanceReportPage /></PermRoute>}</Route>
       <Route component={NotFound} />
     </Switch>
   );

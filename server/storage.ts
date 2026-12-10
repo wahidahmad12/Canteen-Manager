@@ -123,6 +123,7 @@ import {
   pankajReports,
 } from "@shared/schema";
 import { emptyVendorPayment, type VendorPayment } from "@shared/vendor-payment";
+import { ALL_PERMISSIONS, expandLegacyPermissions } from "@shared/permissions";
 import { eq, desc, lt, and, sql, gte, lte, or, asc, inArray } from "drizzle-orm";
 import { bananaRateSqlCase } from "@shared/banana-rate";
 import { calculateProfessionalTax } from "@shared/professional-tax";
@@ -225,6 +226,7 @@ export interface IStorage {
   updateUser(id: number, data: { displayName?: string; password?: string; role?: string; clientName?: string | null; permissions?: string[] }): Promise<SafeUser>;
   deleteUser(id: number): Promise<void>;
   seedAdminUser(): Promise<void>;
+  migrateLegacyPermissions(): Promise<number>;
   getPurchaseRequests(): Promise<PurchaseRequestWithItems[]>;
   getPurchaseRequest(id: number): Promise<PurchaseRequestWithItems | undefined>;
   createPurchaseRequest(data: { clientName: string; date: string; createdBy?: string; items: { itemName: string; uom: string; requestQty: number }[] }): Promise<PurchaseRequestWithItems>;
@@ -1032,6 +1034,21 @@ export class DatabaseStorage implements IStorage {
     return user;
   }
 
+  // Rewrites permissions saved before the per-tab split. Only rows that change are updated.
+  async migrateLegacyPermissions(): Promise<number> {
+    const rows = await db.select({ id: users.id, permissions: users.permissions }).from(users);
+    let updated = 0;
+    for (const row of rows) {
+      const current = row.permissions ?? [];
+      const next = expandLegacyPermissions(current);
+      const same = next.length === current.length && next.every((k, i) => k === current[i]);
+      if (same) continue;
+      await db.update(users).set({ permissions: next }).where(eq(users.id, row.id));
+      updated++;
+    }
+    return updated;
+  }
+
   async createUser(data: { username: string; password: string; displayName: string; role: string; clientName: string | null; permissions?: string[]; employeeId?: number | null }): Promise<SafeUser> {
     const passwordHash = await bcrypt.hash(data.password, 10);
     const [user] = await db.transaction(async (tx) => {
@@ -1042,7 +1059,7 @@ export class DatabaseStorage implements IStorage {
       displayName: data.displayName,
       role: data.role,
       clientName: data.clientName,
-      permissions: data.permissions || ['expense', 'cashseal', 'inventory', 'menu', 'salesinvoice'],
+      permissions: data.permissions ?? [],
       employeeId: data.employeeId || null,
     });
 
@@ -1216,7 +1233,7 @@ export class DatabaseStorage implements IStorage {
           displayName: "Administrator",
           role: "admin",
           clientName: null,
-          permissions: ['expense','cashseal','inventory','menu','purchase','labour'],
+          permissions: [...ALL_PERMISSIONS],
         });
         console.info("[security] seedAdminUser: initial admin account created from ADMIN_BOOTSTRAP_PASSWORD.");
       }
@@ -1232,7 +1249,7 @@ export class DatabaseStorage implements IStorage {
         displayName: "Administrator",
         role: "admin",
         clientName: null,
-        permissions: ['expense','cashseal','inventory','menu','purchase','labour'],
+        permissions: [...ALL_PERMISSIONS],
       });
     }
   }

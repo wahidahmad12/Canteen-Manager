@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { Link } from "wouter";
 import { DateEntryTab } from "./date-entry-tab";
+import { hasPermission } from "@shared/permissions";
 import { TaxInvoiceTab } from "./tax-invoice-tab";
 import { branchGstNo, type ClientBranch } from "@shared/client-offices";
 import { OpenQuotationTab } from "@/components/open-quotation-tab";
@@ -772,14 +773,23 @@ function POFormDialog({ po, onClose, clients }: { po?: PurchaseOrderType | null;
   );
 }
 
+const SALES_TAB_PERMISSIONS: Record<string, string> = {
+  "invoices": "sales_invoices",
+  "purchase-orders": "sales_purchase_orders",
+  "open-quotation": "sales_open_quotation",
+  "gst-report": "sales_gst_report",
+  "tds-report": "sales_tds_report",
+  "pankaj-report": "sales_pankaj_report",
+  "tax-invoice": "sales_tax_invoice",
+  "date-entry": "sales_date_entry",
+};
+
 export default function SalesInvoicePage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { data: clients = [] } = useClientNames();
   const { data: currentUser } = useCurrentUser();
-  const canSeeDataEntry = currentUser?.role === "admin" ||
-    currentUser?.permissions?.includes("dateentry_ubl") ||
-    currentUser?.permissions?.includes("dateentry_cipla");
+  const canSeeDataEntry = hasPermission(currentUser, "sales_date_entry");
   const { data: invoices = [], isLoading } = useQuery<SalesInvoice[]>({
     queryKey: ["/api/sales-invoices"],
   });
@@ -790,6 +800,11 @@ export default function SalesInvoicePage() {
   });
 
   const [activeTab, setActiveTab] = useState("invoices");
+  const canSalesTab = (value: string) => hasPermission(currentUser, SALES_TAB_PERMISSIONS[value]);
+  useEffect(() => {
+    const visible = Object.keys(SALES_TAB_PERMISSIONS).filter(canSalesTab);
+    if (visible.length > 0 && !visible.includes(activeTab)) setActiveTab(visible[0]);
+  }, [currentUser, activeTab]);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingInvoice, setEditingInvoice] = useState<SalesInvoice | null>(null);
   const [viewingInvoice, setViewingInvoice] = useState<SalesInvoice | null>(null);
@@ -1151,28 +1166,28 @@ export default function SalesInvoicePage() {
         <Tabs value={activeTab} onValueChange={setActiveTab} className="mb-5">
           <div className="tabs-scroll-wrap">
             <TabsList className="bg-violet-100 dark:bg-violet-950/30 inline-flex min-w-full sm:w-auto">
-              <TabsTrigger value="invoices" className="data-[state=active]:bg-white dark:data-[state=active]:bg-gray-800 flex items-center gap-1 text-xs sm:text-sm sm:gap-1.5 whitespace-nowrap min-h-[44px] flex-1 sm:flex-none" data-testid="tab-invoices">
+              {canSalesTab("invoices") && <TabsTrigger value="invoices" className="data-[state=active]:bg-white dark:data-[state=active]:bg-gray-800 flex items-center gap-1 text-xs sm:text-sm sm:gap-1.5 whitespace-nowrap min-h-[44px] flex-1 sm:flex-none" data-testid="tab-invoices">
                 <FileText className="w-3.5 h-3.5 shrink-0" /> <span className="hidden sm:inline">Sales&nbsp;</span>Invoices
-              </TabsTrigger>
-              <TabsTrigger value="purchase-orders" className="data-[state=active]:bg-white dark:data-[state=active]:bg-gray-800 flex items-center gap-1 text-xs sm:text-sm sm:gap-1.5 whitespace-nowrap min-h-[44px] flex-1 sm:flex-none" data-testid="tab-purchase-orders">
+              </TabsTrigger>}
+              {canSalesTab("purchase-orders") && <TabsTrigger value="purchase-orders" className="data-[state=active]:bg-white dark:data-[state=active]:bg-gray-800 flex items-center gap-1 text-xs sm:text-sm sm:gap-1.5 whitespace-nowrap min-h-[44px] flex-1 sm:flex-none" data-testid="tab-purchase-orders">
                 <ClipboardList className="w-3.5 h-3.5 shrink-0" /> <span className="hidden sm:inline">Purchase&nbsp;</span>PO
                 {purchaseOrders.length > 0 && <Badge variant="secondary" className="ml-0.5 h-5 text-[10px]">{purchaseOrders.length}</Badge>}
-              </TabsTrigger>
-              <TabsTrigger value="open-quotation" className="data-[state=active]:bg-white dark:data-[state=active]:bg-gray-800 flex items-center gap-1 text-xs sm:text-sm sm:gap-1.5 whitespace-nowrap min-h-[44px] flex-1 sm:flex-none" data-testid="tab-open-quotation">
+              </TabsTrigger>}
+              {canSalesTab("open-quotation") && <TabsTrigger value="open-quotation" className="data-[state=active]:bg-white dark:data-[state=active]:bg-gray-800 flex items-center gap-1 text-xs sm:text-sm sm:gap-1.5 whitespace-nowrap min-h-[44px] flex-1 sm:flex-none" data-testid="tab-open-quotation">
                 <FileText className="w-3.5 h-3.5 shrink-0" /> <span className="hidden sm:inline">Open&nbsp;</span>Quotation
-              </TabsTrigger>
-              <TabsTrigger value="gst-report" className="data-[state=active]:bg-white dark:data-[state=active]:bg-gray-800 flex items-center gap-1 text-xs sm:text-sm sm:gap-1.5 whitespace-nowrap min-h-[44px] flex-1 sm:flex-none" data-testid="tab-gst-report">
+              </TabsTrigger>}
+              {canSalesTab("gst-report") && <TabsTrigger value="gst-report" className="data-[state=active]:bg-white dark:data-[state=active]:bg-gray-800 flex items-center gap-1 text-xs sm:text-sm sm:gap-1.5 whitespace-nowrap min-h-[44px] flex-1 sm:flex-none" data-testid="tab-gst-report">
                 <Percent className="w-3.5 h-3.5 shrink-0" /> GST
-              </TabsTrigger>
-              <TabsTrigger value="tds-report" className="data-[state=active]:bg-white dark:data-[state=active]:bg-gray-800 flex items-center gap-1 text-xs sm:text-sm sm:gap-1.5 whitespace-nowrap min-h-[44px] flex-1 sm:flex-none" data-testid="tab-tds-report">
+              </TabsTrigger>}
+              {canSalesTab("tds-report") && <TabsTrigger value="tds-report" className="data-[state=active]:bg-white dark:data-[state=active]:bg-gray-800 flex items-center gap-1 text-xs sm:text-sm sm:gap-1.5 whitespace-nowrap min-h-[44px] flex-1 sm:flex-none" data-testid="tab-tds-report">
                 <IndianRupee className="w-3.5 h-3.5 shrink-0" /> TDS
-              </TabsTrigger>
-              <TabsTrigger value="pankaj-report" className="data-[state=active]:bg-white dark:data-[state=active]:bg-gray-800 flex items-center gap-1 text-xs sm:text-sm sm:gap-1.5 whitespace-nowrap min-h-[44px] flex-1 sm:flex-none" data-testid="tab-pankaj-report">
+              </TabsTrigger>}
+              {canSalesTab("pankaj-report") && <TabsTrigger value="pankaj-report" className="data-[state=active]:bg-white dark:data-[state=active]:bg-gray-800 flex items-center gap-1 text-xs sm:text-sm sm:gap-1.5 whitespace-nowrap min-h-[44px] flex-1 sm:flex-none" data-testid="tab-pankaj-report">
                 <User className="w-3.5 h-3.5 shrink-0" /> Pankaj
-              </TabsTrigger>
-              <TabsTrigger value="tax-invoice" className="data-[state=active]:bg-white dark:data-[state=active]:bg-gray-800 flex items-center gap-1 text-xs sm:text-sm sm:gap-1.5 whitespace-nowrap min-h-[44px] flex-1 sm:flex-none" data-testid="tab-tax-invoice">
+              </TabsTrigger>}
+              {canSalesTab("tax-invoice") && <TabsTrigger value="tax-invoice" className="data-[state=active]:bg-white dark:data-[state=active]:bg-gray-800 flex items-center gap-1 text-xs sm:text-sm sm:gap-1.5 whitespace-nowrap min-h-[44px] flex-1 sm:flex-none" data-testid="tab-tax-invoice">
                 <Receipt className="w-3.5 h-3.5 shrink-0" /> <span className="hidden sm:inline">TAX&nbsp;</span>Invoice
-              </TabsTrigger>
+              </TabsTrigger>}
               {canSeeDataEntry && (
               <TabsTrigger value="date-entry" className="data-[state=active]:bg-white dark:data-[state=active]:bg-gray-800 flex items-center gap-1 text-xs sm:text-sm sm:gap-1.5 whitespace-nowrap min-h-[44px] flex-1 sm:flex-none" data-testid="tab-date-entry">
                 <CalendarDays className="w-3.5 h-3.5 shrink-0" /> Date Entry

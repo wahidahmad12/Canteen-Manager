@@ -6,6 +6,7 @@ import { useCurrentUser, useLogout } from '@/hooks/use-reports';
 import { Button } from '@/components/ui/button';
 import { useLang } from '@/contexts/language-context';
 import type { Lang } from '@/lib/translations';
+import { hasAnyPermission, hasPermission, LABOUR_PERMISSION_KEYS, SALES_PERMISSION_KEYS } from '@shared/permissions';
 
 // 'nomination-forms' added here so the menu stays open when you are on that page
 const labourWorksPaths = ['/employee-master', '/licence-agreements', '/muster-roll', '/salary', '/salary-calculation-state-wise', '/skill-wage-rates', '/shift-duty', '/registers', '/form-xiii', '/form-vi-a', '/bonus-return', '/half-yearly-return', '/leave-with-wages', '/epfo-esic', '/letterhead', '/ptax-report', '/nomination-forms'];
@@ -19,7 +20,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const [labourOpen, setLabourOpen] = useState(() => labourWorksPaths.some(p => location.startsWith(p)));
   const [langMenuOpen, setLangMenuOpen] = useState(false);
 
-  const perms = user?.role === 'admin' ? ['expense', 'cashseal', 'inventory', 'menu', 'purchase', 'labour', 'salesinvoice', 'meal_register'] : (user?.permissions || []);
+  const can = (key: string) => hasPermission(user, key);
 
   const deferredPrompt = useRef<any>(null);
   const [showInstallBanner, setShowInstallBanner] = useState(false);
@@ -80,46 +81,46 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { href: '/new', label: tr('dailyCashExpense'), icon: FilePlus, perm: 'expense' },
     { href: '/cash-seal', label: tr('dailyCashSeal'), icon: Calculator, perm: 'cashseal' },
     { href: '/inventory', label: tr('dailyInventory'), icon: ClipboardList, perm: 'inventory' },
-    { href: '/menu', label: tr('menuManager'), icon: UtensilsCrossed, perm: 'menu' },
-    { href: '/bom', label: 'Bill of Material', icon: Package, perm: 'menu' },
-    { href: '/weekly-bom', label: 'Weekly Menu BOM', icon: CalendarDays, perm: 'menu' },
-    { href: '/purchase-request', label: tr('purchaseRequest'), icon: ShoppingCart, perm: 'purchase' },
-    { href: '/purchase-invoice', label: tr('purchaseInvoices'), icon: Receipt, perm: 'purchase' },
-    { href: '/price-history', label: 'Price History', icon: History, perm: 'purchase' },
-    { href: '/item-stock-report', label: 'Item Stock Report', icon: BarChart3, perm: 'purchase' },
-    { href: '/sales-invoice', label: tr('salesInvoiceLedger'), icon: FileText, perm: 'salesinvoice' },
-    { href: '/contractor-meals', label: 'Contractor Meal Entry', icon: Users, perm: 'salesinvoice' },
+    { href: '/menu', label: tr('menuManager'), icon: UtensilsCrossed, perm: 'menu_manager' },
+    { href: '/bom', label: 'Bill of Material', icon: Package, perm: 'bom' },
+    { href: '/weekly-bom', label: 'Weekly Menu BOM', icon: CalendarDays, perm: 'weekly_bom' },
+    { href: '/purchase-request', label: tr('purchaseRequest'), icon: ShoppingCart, perm: 'purchase_request' },
+    { href: '/purchase-invoice', label: tr('purchaseInvoices'), icon: Receipt, perm: 'purchase_invoice' },
+    { href: '/price-history', label: 'Price History', icon: History, perm: 'price_history' },
+    { href: '/item-stock-report', label: 'Item Stock Report', icon: BarChart3, perm: 'item_stock_report' },
+    { href: '/sales-invoice', label: tr('salesInvoiceLedger'), icon: FileText, perm: SALES_PERMISSION_KEYS as string[] },
+    { href: '/contractor-meals', label: 'Contractor Meal Entry', icon: Users, perm: 'contractor_meal_entry' },
     ...(user?.role === 'admin' ? [{ href: '/canteen-coupons', label: 'Canteen Coupons', icon: Receipt, perm: null as string | null }] : []),
-    { href: '/meal-register', label: tr('canteenRegister'), icon: UtensilsCrossed, perm: 'meal_register' },
-    { href: '/meal-diners', label: tr('canteenEmployeeMaster'), icon: BookUser, perm: 'meal_register' },
-    { href: '/daily-pnl', label: tr('dailyPnl'), icon: BarChart3, perm: null },
-    { href: '/monthly-pnl', label: tr('monthlyPnl'), icon: IndianRupee, perm: null },
+    { href: '/meal-register', label: tr('canteenRegister'), icon: UtensilsCrossed, perm: 'canteen_register' },
+    { href: '/meal-diners', label: tr('canteenEmployeeMaster'), icon: BookUser, perm: 'canteen_employee_master' },
+    { href: '/daily-pnl', label: tr('dailyPnl'), icon: BarChart3, perm: 'daily_pnl' },
+    { href: '/monthly-pnl', label: tr('monthlyPnl'), icon: IndianRupee, perm: 'monthly_pnl' },
     ...(user?.role === 'admin' ? [{ href: '/yearly-client-report', label: 'Client Yearly Summary', icon: BarChart3, perm: null }] : []),
-    { href: '/fixed-assets', label: 'Fixed Assets', icon: Package, perm: null },
-    { href: '/qr-scanner', label: 'QR Scanner', icon: QrCode, perm: null },
-    { href: '/daily-attendance', label: 'Fingerprint Entry', icon: Fingerprint, perm: 'attendance' },
-    { href: '/attendance-report', label: 'Attendance Report', icon: CalendarDays, perm: 'attendance' },
-  ].filter(item => item.perm === null || perms.includes(item.perm) || user?.role === 'admin');
+    { href: '/fixed-assets', label: 'Fixed Assets', icon: Package, perm: 'fixed_assets' },
+    { href: '/qr-scanner', label: 'QR Scanner', icon: QrCode, perm: 'qr_scanner' },
+    { href: '/daily-attendance', label: 'Fingerprint Entry', icon: Fingerprint, perm: 'fingerprint_entry' },
+    { href: '/attendance-report', label: 'Attendance Report', icon: CalendarDays, perm: 'attendance_report' },
+  ].filter(item => item.perm === null || hasAnyPermission(user, Array.isArray(item.perm) ? item.perm : [item.perm]));
 
   const labourSubItems = [
-    ...(user?.role === 'admin' ? [{ href: '/employee-master', label: tr('employeeMaster'), icon: Users }] : []),
-    ...(user?.role === 'admin' ? [{ href: '/licence-agreements', label: 'Licence & Agreement', icon: FileText }] : []),
-    { href: '/muster-roll', label: tr('musterRoll'), icon: CalendarDays },
-    { href: '/salary', label: tr('salaryRegister'), icon: Wallet },
-    { href: '/salary-calculation-state-wise', label: 'Salary Calculation State Wise', icon: IndianRupee },
-    ...(user?.role === 'admin' ? [{ href: '/skill-wage-rates', label: tr('baseWageRates'), icon: IndianRupee }] : []),
-    ...(user?.role === 'admin' ? [{ href: '/shift-duty', label: tr('shiftDutyChart'), icon: CalendarDays }] : []),
-    { href: '/registers', label: tr('registers'), icon: BookOpen },
-    { href: '/form-xiii', label: tr('workmenRegister'), icon: FileText },
-    { href: '/form-vi-a', label: tr('formVIA'), icon: FileText },
-    { href: '/bonus-return', label: tr('bonusReturn'), icon: FileText },
-    { href: '/half-yearly-return', label: tr('halfYearlyReturn'), icon: FileText },
-    { href: '/leave-with-wages', label: tr('leaveWithWages'), icon: FileText },
-    { href: '/epfo-esic', label: tr('epfoEsic'), icon: FileText },
-    { href: '/ptax-report', label: tr('ptaxReport'), icon: IndianRupee },
-    { href: '/letterhead', label: tr('letterheadLetters'), icon: FileText },
-    { href: '/nomination-forms', label: 'Nomination Forms', icon: FileText },
-  ];
+    { href: '/employee-master', label: tr('employeeMaster'), icon: Users, perm: 'labour_employee_master' },
+    { href: '/licence-agreements', label: 'Licence & Agreement', icon: FileText, perm: 'labour_licence_agreement' },
+    { href: '/muster-roll', label: tr('musterRoll'), icon: CalendarDays, perm: 'labour_muster_roll' },
+    { href: '/salary', label: tr('salaryRegister'), icon: Wallet, perm: 'labour_salary_register' },
+    { href: '/salary-calculation-state-wise', label: 'Salary Calculation State Wise', icon: IndianRupee, perm: 'labour_salary_state_wise' },
+    { href: '/skill-wage-rates', label: tr('baseWageRates'), icon: IndianRupee, perm: 'labour_skill_wage_rates' },
+    { href: '/shift-duty', label: tr('shiftDutyChart'), icon: CalendarDays, perm: 'labour_shift_duty' },
+    { href: '/registers', label: tr('registers'), icon: BookOpen, perm: 'labour_registers' },
+    { href: '/form-xiii', label: tr('workmenRegister'), icon: FileText, perm: 'labour_form_xiii' },
+    { href: '/form-vi-a', label: tr('formVIA'), icon: FileText, perm: 'labour_form_vi_a' },
+    { href: '/bonus-return', label: tr('bonusReturn'), icon: FileText, perm: 'labour_bonus_return' },
+    { href: '/half-yearly-return', label: tr('halfYearlyReturn'), icon: FileText, perm: 'labour_half_yearly_return' },
+    { href: '/leave-with-wages', label: tr('leaveWithWages'), icon: FileText, perm: 'labour_leave_with_wages' },
+    { href: '/epfo-esic', label: tr('epfoEsic'), icon: FileText, perm: 'labour_epfo_esic' },
+    { href: '/ptax-report', label: tr('ptaxReport'), icon: IndianRupee, perm: 'labour_ptax_report' },
+    { href: '/letterhead', label: tr('letterheadLetters'), icon: FileText, perm: 'labour_letterhead' },
+    { href: '/nomination-forms', label: 'Nomination Forms', icon: FileText, perm: 'labour_nomination_forms' },
+  ].filter(item => can(item.perm));
 
   const bottomNavItems = [
     ...(user?.role === 'admin' ? [{ href: '/admin', label: tr('admin'), icon: Settings, perm: null }] : []),
@@ -232,7 +233,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <nav className="p-4 space-y-1 flex-1 overflow-y-auto">
           {mainNavItems.map(item => renderNavLink(item))}
 
-          {(user?.role === 'admin' || perms.includes('labour')) && (
+          {hasAnyPermission(user, LABOUR_PERMISSION_KEYS) && (
           <div className="pt-1">
             <button
               onClick={() => setLabourOpen(!labourOpen)}
@@ -362,7 +363,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </Link>
 
             {/* Expense — if permitted */}
-            {perms.includes('expense') && (
+            {can('expense') && (
               <Link href="/new" onClick={closeSidebar}
                 className={`flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors ${location === '/new' || location.startsWith('/report') ? 'text-teal-400' : 'text-slate-400 hover:text-slate-200'}`}
                 data-testid="bottom-nav-expense">
@@ -372,7 +373,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             )}
 
             {/* Cash Seal — if permitted */}
-            {perms.includes('cashseal') && (
+            {can('cashseal') && (
               <Link href="/cash-seal" onClick={closeSidebar}
                 className={`flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors ${location.startsWith('/cash-seal') ? 'text-teal-400' : 'text-slate-400 hover:text-slate-200'}`}
                 data-testid="bottom-nav-cashseal">
@@ -382,7 +383,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             )}
 
             {/* Inventory — if permitted */}
-            {perms.includes('inventory') && (
+            {can('inventory') && (
               <Link href="/inventory" onClick={closeSidebar}
                 className={`flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors ${location.startsWith('/inventory') ? 'text-teal-400' : 'text-slate-400 hover:text-slate-200'}`}
                 data-testid="bottom-nav-inventory">

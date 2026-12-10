@@ -3,6 +3,7 @@ import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
 import { relations, sql } from "drizzle-orm";
 import type { ClientBranch } from "./client-offices";
+import { permissionKeySchema } from "./permissions";
 
 // === TABLE DEFINITIONS ===
 
@@ -567,7 +568,7 @@ export const users = mysqlTable("users", {
   displayName: text("display_name").notNull(),
   role: varchar("role", { length: 500 }).notNull().default("user"),
   clientName: text("client_name"),
-  permissions: json("permissions").$type<string[]>().notNull().default(['expense','cashseal','inventory','menu']),
+  permissions: json("permissions").$type<string[]>().notNull().default([]),
   employeeId: int("employee_id"),
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow(),
@@ -868,13 +869,10 @@ export type ItemMaster = typeof itemMaster.$inferSelect;
 export const insertItemMasterSchema = createInsertSchema(itemMaster).omit({ id: true, createdAt: true });
 export const selectItemMasterSchema = createSelectSchema(itemMaster, { createdAt: z.string().or(z.date()) });
 
-export const ALL_PERMISSIONS = ['expense', 'cashseal', 'inventory', 'menu', 'purchase', 'attendance', 'meal_register'] as const;
-export type Permission = typeof ALL_PERMISSIONS[number];
-
 export type User = typeof users.$inferSelect;
 export const insertUserSchema = createInsertSchema(users).omit({ id: true, createdAt: true, passwordHash: true }).extend({
   password: z.string().min(4),
-  permissions: z.array(z.enum(ALL_PERMISSIONS)).default([...ALL_PERMISSIONS]),
+  permissions: z.array(permissionKeySchema).default([]),
 });
 export const selectUserSchema = createSelectSchema(users, {
   createdAt: z.string().or(z.date()),
@@ -1187,8 +1185,6 @@ export const ciplaaMachineSummary = mysqlTable("cipla_machine_summary", {
 });
 export type CiplaaMachineSummary = typeof ciplaaMachineSummary.$inferSelect;
 export const insertCiplaaMachineSummarySchema = createInsertSchema(ciplaaMachineSummary).omit({ id: true, createdAt: true, updatedAt: true });
-
-export const ALL_PAYROLL_PERMISSIONS = [...ALL_PERMISSIONS, 'salary'] as const;
 
 // === HUL DATE ENTRIES (Hindustan Unilever Limited — KPF and TEC locations) ===
 export const hulDateEntries = mysqlTable("hul_date_entries", {
