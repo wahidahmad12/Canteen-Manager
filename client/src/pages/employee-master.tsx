@@ -631,18 +631,18 @@ export default function EmployeeMaster() {
     const rows = filteredEmployees.map((emp, i) => `
       <tr style="${i % 2 === 0 ? "" : "background:#f5f5f5;"}">
         <td style="${tdc}">${i + 1}</td>
-        <td style="${td}">${emp.employeeCode}</td>
-        <td style="${td}">${emp.name}</td>
-        <td style="${td}">${emp.fatherName || "-"}</td>
-        ${showClient ? `<td style="${td}">${emp.clientName}</td>` : ""}
-        <td style="${td}">${emp.designation || "-"}</td>
-        <td style="${td}">${emp.skills || "-"}</td>
-        <td style="${tdc}">${fmtDate(emp.joiningDate)}</td>
-        <td style="${tdc}">${emp.weeklyOffDay || "-"}</td>
-        <td style="${tdc}">${emp.dailyRate && emp.dailyRate !== "0" ? `₹${emp.dailyRate}` : "-"}</td>
-        <td style="${tdc}">${emp.mobile || "-"}</td>
-        <td style="${tdc}">${emp.esicNo || "-"}</td>
-        <td style="${tdc}">${emp.uanNo || "-"}</td>
+        <td style="${td}">${escapeHtml(emp.employeeCode)}</td>
+        <td style="${td}">${escapeHtml(emp.name)}</td>
+        <td style="${td}">${escapeHtml(emp.fatherName) || "-"}</td>
+        ${showClient ? `<td style="${td}">${escapeHtml(emp.clientName)}</td>` : ""}
+        <td style="${td}">${escapeHtml(emp.designation) || "-"}</td>
+        <td style="${td}">${escapeHtml(emp.skills) || "-"}</td>
+        <td style="${tdc}">${escapeHtml(fmtDate(emp.joiningDate))}</td>
+        <td style="${tdc}">${escapeHtml(emp.weeklyOffDay) || "-"}</td>
+        <td style="${tdc}">${escapeHtml(emp.dailyRate) && emp.dailyRate !== "0" ? `₹${escapeHtml(emp.dailyRate)}` : "-"}</td>
+        <td style="${tdc}">${escapeHtml(emp.mobile) || "-"}</td>
+        <td style="${tdc}">${escapeHtml(emp.esicNo) || "-"}</td>
+        <td style="${tdc}">${escapeHtml(emp.uanNo) || "-"}</td>
         <td style="${tdc}">${emp.isActive ? "Active" : "Inactive"}</td>
       </tr>`).join("");
 
@@ -656,7 +656,7 @@ export default function EmployeeMaster() {
       <div style="text-align:center;margin-bottom:6px;">
         <div style="font-size:14pt;font-weight:bold;">DJ Hospitality &amp; Facility Management Pvt. Ltd.</div>
         <div style="font-size:12pt;font-weight:bold;margin-top:2px;">Employee Week Of Report</div>
-        <div style="font-size:10pt;margin-top:2px;">Client: ${clientLabel} &nbsp;|&nbsp; Status: ${statusLabel} &nbsp;|&nbsp; Date: ${printDate} &nbsp;|&nbsp; Total: ${filteredEmployees.length}</div>
+        <div style="font-size:10pt;margin-top:2px;">Client: ${escapeHtml(clientLabel)} &nbsp;|&nbsp; Status: ${escapeHtml(statusLabel)} &nbsp;|&nbsp; Date: ${printDate} &nbsp;|&nbsp; Total: ${filteredEmployees.length}</div>
       </div>
       <table>
         <thead>
@@ -704,13 +704,13 @@ export default function EmployeeMaster() {
       return `
         <div class="qr-card">
           <div class="qr-img">${svg}</div>
-          <div class="emp-name">${emp.name}</div>
-          <div class="emp-code">${emp.employeeCode}</div>
-          <div class="emp-client">${emp.clientName}</div>
+          <div class="emp-name">${escapeHtml(emp.name)}</div>
+          <div class="emp-code">${escapeHtml(emp.employeeCode)}</div>
+          <div class="emp-client">${escapeHtml(emp.clientName)}</div>
         </div>`;
     }));
 
-    win.document.write(`<!DOCTYPE html><html><head><title>Employee QR Codes — ${clientLabel}</title>
+    win.document.write(`<!DOCTYPE html><html><head><title>Employee QR Codes — ${escapeHtml(clientLabel)}</title>
     <style>
       @page { size: A4 portrait; margin: 10mm; }
       * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -728,7 +728,7 @@ export default function EmployeeMaster() {
     </style></head><body>
     <div class="header">
       <h1>DJ Hospitality &amp; Facility Management Pvt. Ltd.</h1>
-      <p>Employee QR Code Sheet &nbsp;|&nbsp; ${clientLabel} &nbsp;|&nbsp; ${printDate} &nbsp;|&nbsp; Total: ${filteredEmployees.length}</p>
+      <p>Employee QR Code Sheet &nbsp;|&nbsp; ${escapeHtml(clientLabel)} &nbsp;|&nbsp; ${printDate} &nbsp;|&nbsp; Total: ${filteredEmployees.length}</p>
     </div>
     <div class="grid">${cards.join("")}</div>
     <div class="footer">DJ KPF &mdash; Employee Identification QR Codes &mdash; Printed: ${printDate}</div>

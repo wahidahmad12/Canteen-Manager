@@ -1,3 +1,4 @@
+import type * as ExcelJS from "exceljs";
 import { useState } from "react";
 import { useQuery, useQueries, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";

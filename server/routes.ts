@@ -196,6 +196,14 @@ function effectiveClientName(req: Request, supplied: string | undefined): string
   if (!sessionClient) return false;
   return sessionClient;
 }
+// Non-admin users may only touch employees of their own client. Returns false when out of scope.
+function mayAccessEmployee(req: Request, emp: { clientName: string | null } | undefined): boolean {
+  if (!emp) return false;
+  if (req.session.role === "admin") return true;
+  const sessionClient = req.session.clientName;
+  if (!sessionClient) return false;
+  return emp.clientName === sessionClient;
+}
 
 export async function registerRoutes(
   httpServer: Server,
@@ -413,8 +421,7 @@ export async function registerRoutes(
       await db
         .insert(canteenSales)
         .values({ recordDate: today, ...values })
-        .onConflictDoUpdate({
-          target: canteenSales.recordDate,
+        .onDuplicateKeyUpdate({
           set: values,
         });
 
@@ -1631,6 +1638,9 @@ export async function registerRoutes(
   app.get("/api/employees/:id", requirePermission("labour_employee_master"), async (req, res) => {
     const emp = await storage.getEmployee(Number(req.params.id));
     if (!emp) return res.status(404).json({ message: "Employee not found" });
+    if (!mayAccessEmployee(req, emp)) {
+      return res.status(403).json({ message: "You do not have access to this employee" });
+    }
     res.json(emp);
   });
 
@@ -1672,6 +1682,14 @@ export async function registerRoutes(
       )) {
         return res.status(400).json({ message: "Employee photo must be a JPEG, PNG, or WebP image under 1 MB." });
       }
+      const existing = await storage.getEmployee(Number(req.params.id));
+      if (!existing) return res.status(404).json({ message: "Employee not found" });
+      if (!mayAccessEmployee(req, existing)) {
+        return res.status(403).json({ message: "You do not have access to this employee" });
+      }
+      if (req.session.role !== "admin" && req.body?.clientName && req.body.clientName !== existing.clientName) {
+        return res.status(403).json({ message: "You cannot move an employee to another client" });
+      }
       const emp = await storage.updateEmployee(Number(req.params.id), req.body);
       res.json(emp);
     } catch (err: any) {
@@ -1682,6 +1700,11 @@ export async function registerRoutes(
   });
 
   app.delete("/api/employees/:id", requirePermission("labour_employee_master"), async (req, res) => {
+    const emp = await storage.getEmployee(Number(req.params.id));
+    if (!emp) return res.status(404).json({ message: "Employee not found" });
+    if (!mayAccessEmployee(req, emp)) {
+      return res.status(403).json({ message: "You do not have access to this employee" });
+    }
     await storage.deleteEmployee(Number(req.params.id));
     res.status(204).send();
   });
@@ -1691,8 +1714,10 @@ export async function registerRoutes(
   // no other feature breaks. They are safely enclosed within registerRoutes.
 
   app.get("/api/employees/face-descriptors", requirePermission("fingerprint_entry"), async (req, res) => {
-    const { clientName } = req.query;
-    if (!clientName) return res.status(400).json({ message: "clientName required" });
+    const clientName = effectiveClientName(req, req.query.clientName as string | undefined);
+    if (clientName === false || !clientName) {
+      return res.status(400).json({ message: "clientName required" });
+    }
     const descriptors = await storage.getEmployeeFaceDescriptors(clientName as string);
     res.json(descriptors);
   });
@@ -1700,11 +1725,21 @@ export async function registerRoutes(
   app.put("/api/employees/:id/face", requirePermission("labour_employee_master"), async (req, res) => {
     const { faceDescriptor } = req.body;
     if (!faceDescriptor) return res.status(400).json({ message: "faceDescriptor required" });
+    const emp = await storage.getEmployee(Number(req.params.id));
+    if (!emp) return res.status(404).json({ message: "Employee not found" });
+    if (!mayAccessEmployee(req, emp)) {
+      return res.status(403).json({ message: "You do not have access to this employee" });
+    }
     await storage.updateEmployeeFace(Number(req.params.id), faceDescriptor);
     res.json({ ok: true });
   });
 
   app.get("/api/employees/:id/webauthn/credentials", requirePermission("labour_employee_master"), async (req, res) => {
+    const emp = await storage.getEmployee(Number(req.params.id));
+    if (!emp) return res.status(404).json({ message: "Employee not found" });
+    if (!mayAccessEmployee(req, emp)) {
+      return res.status(403).json({ message: "You do not have access to this employee" });
+    }
     const creds = await storage.getEmployeeWebAuthnCredentials(Number(req.params.id));
     res.json({ count: creds.length, registered: creds.length > 0 });
   });
@@ -1763,8 +1798,8 @@ export async function registerRoutes(
       const { credential } = verification.registrationInfo;
       await storage.saveEmployeeWebAuthnCredential({
         employeeId: Number(employeeId),
-        credentialId: isoBase64URL.fromBuffer(credential.id),
-        publicKey: isoBase64URL.fromBuffer(credential.publicKey),
+        credentialId: isoBase64URL.fromBuffer(credential.id as unknown as Uint8Array),
+        publicKey: isoBase64URL.fromBuffer(credential.publicKey as unknown as Uint8Array),
         counter: credential.counter,
         deviceType: (verification.registrationInfo as any).credentialDeviceType || "singleDevice",
         transports: JSON.stringify(registrationResponse.response?.transports || []),
@@ -1866,10 +1901,10 @@ export async function registerRoutes(
     try {
       const { clientName } = req.query;
       if (!clientName) return res.status(400).json({ message: "clientName required" });
-      const [rows] = await pool.execute(
+      const [rows] = await pool.execute<any[]>(
         `SELECT id, name FROM employees WHERE client_name = ? AND is_active = 1 ORDER BY name ASC`,
-        [clientName]
-      ) as any;
+        [clientName as string]
+      );
       res.json(rows);
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
@@ -1879,10 +1914,10 @@ export async function registerRoutes(
       const { clientName } = req.query;
       if (!clientName) return res.status(400).json({ message: "clientName required" });
       const todayDate = new Date().toISOString().slice(0, 10);
-      const [rows] = await pool.execute(
+      const [rows] = await pool.execute<any[]>(
         `SELECT employee_id FROM daily_attendance_logs WHERE client_name = ? AND attendance_date = ?`,
-        [clientName, todayDate]
-      ) as any;
+        [clientName as string, todayDate]
+      );
       res.json(rows);
     } catch (err: any) { res.status(500).json({ message: err.message }); }
   });
@@ -2208,7 +2243,7 @@ export async function registerRoutes(
       const d = new Date(ot.date);
       const month = d.getMonth() + 1;
       const year = d.getFullYear();
-      let dailyRate = parseFloat(emp.dailyRate) || 0;
+      let dailyRate = parseFloat(emp.dailyRate ?? "") || 0;
       if (emp.skills) {
         const skillRate = await storage.getSkillWageRate(emp.skills || "", month, year, stateName);
         if (skillRate && Number(skillRate.dailyRate) > 0) {

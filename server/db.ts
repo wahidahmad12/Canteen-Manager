@@ -28,7 +28,7 @@ async function initPool(): Promise<void> {
   conn.release();
   const host = tidbUrl!.split("@")[1]?.split("/")[0] ?? "unknown";
   console.log(`[db] Connected to TiDB Cloud (${host})`);
-  db = drizzle(pool, { schema, mode: "default" });
+  db = drizzle(pool as any, { schema, mode: "default" });
 
   const migrations = [
     `CREATE TABLE IF NOT EXISTS whatsapp_item_aliases (

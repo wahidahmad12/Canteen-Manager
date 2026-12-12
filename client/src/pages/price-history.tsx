@@ -342,9 +342,9 @@ export default function PriceHistoryPage() {
                         <td className="px-3 py-2 text-center font-semibold text-green-700 dark:text-green-400">{fmtNum(r.qty, 2)}</td>
                         <td className="px-3 py-2 text-center font-bold text-blue-700 dark:text-blue-400">₹{fmtNum(r.unitPrice)}</td>
                         <td className="px-3 py-2 text-center">
-                          {trend === "up" && <TrendingUp className="w-3.5 h-3.5 text-red-500 inline" title="Higher than previous" />}
-                          {trend === "down" && <TrendingDown className="w-3.5 h-3.5 text-green-500 inline" title="Lower than previous" />}
-                          {trend === "same" && <Minus className="w-3.5 h-3.5 text-slate-400 inline" title="Same as previous" />}
+                          {trend === "up" && <TrendingUp aria-label="Higher than previous" className="w-3.5 h-3.5 text-red-500 inline" />}
+                          {trend === "down" && <TrendingDown aria-label="Lower than previous" className="w-3.5 h-3.5 text-green-500 inline" />}
+                          {trend === "same" && <Minus aria-label="Same as previous" className="w-3.5 h-3.5 text-slate-400 inline" />}
                         </td>
                         <td className="px-3 py-2 text-center text-slate-500">{r.gstRate > 0 ? `${r.gstRate}%` : "—"}</td>
                         <td className="px-3 py-2 text-center font-bold text-purple-700 dark:text-purple-400">₹{fmtNum(r.totalPrice)}</td>

@@ -3,6 +3,7 @@ import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import session from "express-session";
+// @ts-expect-error - package ships no type declarations
 import expressMySqlSession from "express-mysql-session";
 import mysql from "mysql2/promise";
 import { dbReady } from "./db";
@@ -100,6 +101,14 @@ app.use((req, res, next) => {
 });
 
 (async () => {
+  const isProduction = process.env.NODE_ENV === "production";
+  const sessionSecret = process.env.SESSION_SECRET;
+  if (isProduction && (!sessionSecret || sessionSecret.length < 32)) {
+    throw new Error(
+      "[security] SESSION_SECRET must be set to at least 32 characters in production. " +
+      "Generate one with: node -e \"console.log(require('crypto').randomBytes(48).toString('base64url'))\"",
+    );
+  }
   await dbReady;
   const { pool } = await import("./db");
 
@@ -116,7 +125,7 @@ app.use((req, res, next) => {
   app.use(
     session({
       store: sessionStore as any,
-      secret: process.env.SESSION_SECRET || "kpf-delay-cash-expanse-secret",
+      secret: sessionSecret || "dev-only-insecure-session-secret",
       resave: false,
       saveUninitialized: false,
       cookie: {

@@ -61,7 +61,7 @@ function printTable(title: string, table: HTMLTableElement | null, reportType = 
     input.replaceWith(document.createTextNode(value || ""));
   });
   Array.from(printableTable.querySelectorAll("select,textarea")).forEach(control => {
-    const value = control instanceof HTMLSelectElement ? control.selectedOptions[0]?.textContent || "" : control.value;
+    const value = control instanceof HTMLSelectElement ? control.selectedOptions[0]?.textContent || "" : (control as HTMLTextAreaElement).value;
     control.replaceWith(document.createTextNode(value));
   });
   Array.from(printableTable.querySelectorAll("thead th")).forEach((cell, index, cells) => {

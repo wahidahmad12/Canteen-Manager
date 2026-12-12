@@ -971,7 +971,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateClientName(id: number, item: { name?: string; address?: string; gstNo?: string; branches?: ClientBranch[]; stateName?: string; stateCode?: string; clientCode?: string; agreementValidTill?: string | null; attendanceLat?: number | null; attendanceLng?: number | null; attendanceRadius?: number | null }): Promise<ClientName> {
-    await db.update(clientNames).set(item).where(eq(clientNames.id, id));
+    await db.update(clientNames).set(item as any).where(eq(clientNames.id, id));
     const [updated] = await db.select().from(clientNames).where(eq(clientNames.id, id));
     if (!updated) throw new Error("Client not found");
     return updated;
@@ -1841,7 +1841,7 @@ export class DatabaseStorage implements IStorage {
       ) latest ON e.id = latest.max_id
       ORDER BY e.description
     `);
-    const rows = Array.isArray((result as any)[0]) ? (result as any)[0] : (result.rows || []);
+    const rows = Array.isArray((result as any)[0]) ? (result as any)[0] : ((result as any).rows || []);
     return rows.map((row: any) => ({
       description: row.description,
       rate: Number(row.rate) || 0,
@@ -1859,7 +1859,7 @@ export class DatabaseStorage implements IStorage {
       ) latest ON t.id = latest.max_id
       ORDER BY t.item_name
     `);
-    return (result.rows || []).map((row: any) => ({
+    return (((result as any).rows || []) as unknown as any[]).map((row: any) => ({
       itemName: row.item_name,
       unitPrice: Number(row.unit_price) || 0,
       gstRate: Number(row.gst_rate) || 0,
@@ -2134,7 +2134,7 @@ export class DatabaseStorage implements IStorage {
       ) latest ON t.id = latest.max_id
     `);
     const invPrices = new Map<string, number>();
-    (invResult.rows || []).forEach((row: any) => {
+    ((invResult as any).rows || []).forEach((row: any) => {
       const k = String(row.item_name || '').toLowerCase().trim();
       if (k) invPrices.set(k, Number(row.unit_price) || 0);
     });
@@ -2151,7 +2151,7 @@ export class DatabaseStorage implements IStorage {
       ) latest ON ei.id = latest.max_id
     `);
     const expPrices = new Map<string, number>();
-    (expResult.rows || []).forEach((row: any) => {
+    ((expResult as any).rows || []).forEach((row: any) => {
       const k = String(row.description || '').toLowerCase().trim();
       if (k) expPrices.set(k, Number(row.rate) || 0);
     });
@@ -3226,7 +3226,7 @@ export class DatabaseStorage implements IStorage {
       WHERE entry_date >= ${startDate} AND entry_date <= ${endDate}
       GROUP BY billing_month ORDER BY billing_month
     `) as any;
-    return (rows as any[]).map((r: any) => ({
+    return (rows as unknown as unknown as any[]).map((r: any) => ({
       month: Number(r.billing_month), 
       breakfast: Number(r.breakfast), 
       contractorBreakfast: Number(r.contractorBreakfast), 
@@ -3258,7 +3258,7 @@ export class DatabaseStorage implements IStorage {
       WHERE entry_date >= ${startDate} AND entry_date <= ${endDate}
       GROUP BY billing_month ORDER BY billing_month
     `) as any;
-    return (rows as any[]).map((r: any) => ({
+    return (rows as unknown as unknown as any[]).map((r: any) => ({
       month: Number(r.billing_month), perment: Number(r.perment), casual: Number(r.casual),
       contractual: Number(r.contractual), canteen: Number(r.canteen),
     }));
@@ -3281,7 +3281,7 @@ export class DatabaseStorage implements IStorage {
       WHERE entry_date >= ${startDate} AND entry_date <= ${endDate}
       GROUP BY billing_month ORDER BY billing_month
     `) as any;
-    return (rows as any[]).map((r: any) => ({
+    return (rows as unknown as unknown as any[]).map((r: any) => ({
       month: Number(r.billing_month), breakfast: Number(r.breakfast), lunch: Number(r.lunch), dinner: Number(r.dinner),
     }));
   }
@@ -3296,7 +3296,7 @@ export class DatabaseStorage implements IStorage {
       FROM unichem_snack_entries WHERE year = ${year}
       GROUP BY month ORDER BY month
     `) as any;
-    return (rows as any[]).map((r: any) => ({
+    return (rows as unknown as unknown as any[]).map((r: any) => ({
       month: Number(r.month), breakfast: Number(r.breakfast), eveningSnacks: Number(r.eveningSnacks),
       nightSnacks: Number(r.nightSnacks), sundayExtraSnacks: Number(r.sundayExtraSnacks),
     }));
@@ -3310,7 +3310,7 @@ export class DatabaseStorage implements IStorage {
       FROM unichem_lunch_entries WHERE year = ${year}
       GROUP BY month ORDER BY month
     `) as any;
-    return (rows as any[]).map((r: any) => ({
+    return (rows as unknown as unknown as any[]).map((r: any) => ({
       month: Number(r.month), lunch: Number(r.lunch), dinner: Number(r.dinner),
     }));
   }
@@ -3323,7 +3323,7 @@ export class DatabaseStorage implements IStorage {
       WHERE year = ${year} AND DAYOFWEEK(entry_date) = 1
       GROUP BY month ORDER BY month
     `) as any;
-    return (rows as any[]).map((r: any) => ({
+    return (rows as unknown as unknown as any[]).map((r: any) => ({
       month: Number(r.month), sundayLunch: Number(r.sundayLunch),
     }));
   }
@@ -3344,7 +3344,7 @@ export class DatabaseStorage implements IStorage {
       GROUP BY month
       ORDER BY month
     `) as any;
-    return (rows as any[]).map((r: any) => ({
+    return (rows as unknown as unknown as any[]).map((r: any) => ({
       month: Number(r.month),
       breakfast: Number(r.breakfast), lunch: Number(r.lunch),
       eveningSnacks: Number(r.eveningSnacks), nightSnacks: Number(r.nightSnacks),
@@ -3366,7 +3366,7 @@ export class DatabaseStorage implements IStorage {
       GROUP BY month
       ORDER BY month
     `) as any;
-    return (rows as any[]).map((r: any) => ({
+    return (rows as unknown as unknown as any[]).map((r: any) => ({
       month: Number(r.month),
       snacks: Number(r.snacks), biscuit: Number(r.biscuit),
       chips: Number(r.chips), coldDrinkWater: Number(r.coldDrinkWater),
@@ -3498,7 +3498,7 @@ export class DatabaseStorage implements IStorage {
       WHERE \`month\` = ${month} AND \`year\` = ${year}
       ORDER BY entry_date
     `);
-    return (rows as any[]).map(r => ({
+    return (rows as unknown as unknown as any[]).map(r => ({
       entryDate: r.entryDate,
       chips: Number(r.chips) || 0,
       biscuit: Number(r.biscuit) || 0,
@@ -3515,7 +3515,7 @@ export class DatabaseStorage implements IStorage {
       GROUP BY s.\`month\`
       ORDER BY s.\`month\`
     `);
-    return (rows as any[]).map(r => ({
+    return (rows as unknown as unknown as any[]).map(r => ({
       month: Number(r.month),
       chips: Number(r.chips) || 0,
       biscuit: Number(r.biscuit) || 0,
@@ -3525,7 +3525,7 @@ export class DatabaseStorage implements IStorage {
   }
   async getHulSnackSugarRate(month: number, year: number): Promise<number> {
     const [rows] = await db.execute(sql`SELECT sugar_rate AS r FROM hul_snack_rates WHERE \`month\` = ${month} AND \`year\` = ${year}`);
-    return Number((rows as any[])[0]?.r) || 0;
+    return Number((rows as unknown as any[])[0]?.r) || 0;
   }
   async saveHulSnackSugarRate(month: number, year: number, rate: number): Promise<void> {
     await db.execute(sql`
@@ -3557,12 +3557,12 @@ export class DatabaseStorage implements IStorage {
       FROM pec_custom_item_qty
       WHERE entry_date LIKE ${prefix} AND qty > 0
     `);
-    const qty = (qtyRows as any[]).map(r => ({
+    const qty = (qtyRows as unknown as any[]).map(r => ({
       itemId: Number(r.itemId), entryDate: r.entryDate, qty: Number(r.qty) || 0, rate: Number(r.rate) || 0,
     }));
     const usedIds = Array.from(new Set(qty.map(q => q.itemId)));
     const [itemRows] = await db.execute(sql`SELECT id, name, unit, rate, active FROM pec_custom_items ORDER BY id`);
-    const items = (itemRows as any[])
+    const items = (itemRows as unknown as any[])
       .filter(r => Number(r.active) === 1 || usedIds.includes(Number(r.id)))
       .map(r => ({ id: Number(r.id), name: r.name, unit: r.unit, rate: Number(r.rate) || 0, active: Number(r.active) === 1 }));
     return { items, qty };
@@ -3579,7 +3579,7 @@ export class DatabaseStorage implements IStorage {
       GROUP BY q.item_id, i.name, i.unit, month
       ORDER BY q.item_id, month
     `);
-    return (rows as any[]).map(r => ({
+    return (rows as unknown as unknown as any[]).map(r => ({
       itemId: Number(r.itemId), name: r.name, unit: r.unit, month: Number(r.month),
       qty: Number(r.qty) || 0, amount: Number(r.amount) || 0,
     }));
@@ -3683,7 +3683,7 @@ export class DatabaseStorage implements IStorage {
        WHERE client_id = ? AND form_id = ? ORDER BY sort_order, id`,
       [clientId, formId],
     );
-    const fields = (fieldRows as any[])
+    const fields = (fieldRows as unknown as any[])
       .filter((r: any) => Number(r.active) === 1 || usedIds.includes(Number(r.id)))
       .map((r: any) => ({ id: Number(r.id), label: r.label, rate: Number(r.rate) || 0, active: Number(r.active) === 1 }));
     return { fields, entries };
@@ -4014,7 +4014,7 @@ export class DatabaseStorage implements IStorage {
       WHERE entry_date < ${date} AND client_name = ${clientName}
       ORDER BY entry_date DESC LIMIT 1
     `) as any;
-    const row = (rows as any[])[0];
+    const row = (rows as unknown as any[])[0];
     return row ? Number(row.balance_in_hand) || 0 : 0;
   }
 
@@ -4042,7 +4042,7 @@ export class DatabaseStorage implements IStorage {
       GROUP BY YEAR(entry_date), MONTH(entry_date)
       ORDER BY MONTH(entry_date)
     `) as any;
-    return rows as any[];
+    return rows as unknown as any[];
   }
 
   async getDailyPnlYearlySummary(clientName?: string): Promise<any[]> {
@@ -4057,7 +4057,7 @@ export class DatabaseStorage implements IStorage {
       GROUP BY YEAR(entry_date)
       ORDER BY YEAR(entry_date)
     `) as any;
-    return rows as any[];
+    return rows as unknown as any[];
   }
 
   async getCashSealForDate(date: string): Promise<any | null> {
@@ -4067,7 +4067,7 @@ export class DatabaseStorage implements IStorage {
       WHERE dr.date = ${date}
       LIMIT 1
     `) as any;
-    return (rows as any[])[0] ?? null;
+    return (rows as unknown as any[])[0] ?? null;
   }
 
   async getLastPurchasePrice(itemName: string): Promise<number> {
@@ -4078,7 +4078,7 @@ export class DatabaseStorage implements IStorage {
       ORDER BY pi.date DESC, pi.id DESC
       LIMIT 1
     `) as any;
-    const row = (rows as any[])[0];
+    const row = (rows as unknown as any[])[0];
     return row ? Number(row.unit_price) : 0;
   }
 
@@ -4129,7 +4129,7 @@ export class DatabaseStorage implements IStorage {
       WHERE year = ${year} AND location = 'PEC Ventures'
       GROUP BY month ORDER BY month
     `) as any;
-    return (rows as any[]).map((r: any) => ({
+    return (rows as unknown as unknown as any[]).map((r: any) => ({
       month:       Number(r.month),
       lunchOrder:  Number(r.lunch_order),  lunchBill:  Number(r.lunch_bill),  lunchTotal:  Number(r.lunch_total),
       dinnerOrder: Number(r.dinner_order), dinnerBill: Number(r.dinner_bill), dinnerTotal: Number(r.dinner_total),
@@ -4154,7 +4154,7 @@ export class DatabaseStorage implements IStorage {
       FROM pec_ventures_entries WHERE year = ${year}
       GROUP BY month ORDER BY month
     `) as any;
-    return (rows as any[]).map((r: any) => ({
+    return (rows as unknown as unknown as any[]).map((r: any) => ({
       month: Number(r.month),
       redLabel: Number(r.redLabel), tataTea: Number(r.tataTea), coffee: Number(r.coffee),
       sugar: Number(r.sugar), ginger: Number(r.ginger), biscuit: Number(r.biscuit),
@@ -4340,18 +4340,18 @@ export class DatabaseStorage implements IStorage {
   }
   async getWeeklyMenu(clientName: string): Promise<any[]> {
     const [rows] = await db.execute(sql`SELECT * FROM weekly_menu_items WHERE client_name = ${clientName} ORDER BY FIELD(week_day,'monday','tuesday','wednesday','thursday','friday','saturday'), FIELD(meal_type,'breakfast','lunch','evening','night'), category, sort_order, id`);
-    return rows as any[];
+    return rows as unknown as any[];
   }
   async saveWeeklyMenuItem(data: any): Promise<any> {
     const [result] = await db.execute(sql`INSERT INTO weekly_menu_items (client_name, week_day, meal_type, category, dish_name, quantity, notes, sort_order) VALUES (${data.clientName}, ${data.weekDay}, ${data.mealType}, ${data.category ?? 'veg'}, ${data.dishName}, ${data.quantity ?? ''}, ${data.notes ?? null}, ${data.sortOrder ?? 0})`);
     const insertId = (result as any).insertId;
     const [rows] = await db.execute(sql`SELECT * FROM weekly_menu_items WHERE id = ${insertId}`);
-    return (rows as any[])[0];
+    return (rows as unknown as any[])[0];
   }
   async updateWeeklyMenuItem(id: number, data: any): Promise<any> {
     await db.execute(sql`UPDATE weekly_menu_items SET dish_name = ${data.dishName}, quantity = ${data.quantity ?? ''}, category = ${data.category ?? 'veg'}, notes = ${data.notes ?? null}, sort_order = ${data.sortOrder ?? 0} WHERE id = ${id}`);
     const [rows] = await db.execute(sql`SELECT * FROM weekly_menu_items WHERE id = ${id}`);
-    return (rows as any[])[0];
+    return (rows as unknown as any[])[0];
   }
   async deleteWeeklyMenuItem(id: number): Promise<void> {
     await db.execute(sql`DELETE FROM weekly_menu_items WHERE id = ${id}`);
@@ -4368,7 +4368,7 @@ export class DatabaseStorage implements IStorage {
       UNIQUE KEY uq_rate (client_name, ingredient_name, unit)
     )`);
     const [rows] = await db.execute(sql`SELECT * FROM weekly_menu_rates WHERE client_name = ${clientName} ORDER BY ingredient_name`);
-    return rows as any[];
+    return rows as unknown as any[];
   }
   async upsertWeeklyMenuRate(clientName: string, ingredientName: string, unit: string, rate: number): Promise<void> {
     await db.execute(sql`INSERT INTO weekly_menu_rates (client_name, ingredient_name, unit, rate)
@@ -4629,14 +4629,14 @@ export class DatabaseStorage implements IStorage {
       WHERE dr.date LIKE ${likePrefix}`);
 
     const n = (v: any) => Number(v ?? 0);
-    const sr = (salesTotalR as any[])[0];
-    const pr = (purchaseTotalR as any[])[0];
-    const salr = (salaryTotalR as any[])[0];
-    const ssr = (salaryStatutoryR as any[])[0];
-    const expr = (expenseTotalR as any[])[0];
-    const csr = (cashSealR as any[])[0];
-    const csir = (cashSealIncomeR as any[])[0];
-    const cser = (cashSealExpenseR as any[])[0];
+    const sr = (salesTotalR as unknown as any[])[0];
+    const pr = (purchaseTotalR as unknown as any[])[0];
+    const salr = (salaryTotalR as unknown as any[])[0];
+    const ssr = (salaryStatutoryR as unknown as any[])[0];
+    const expr = (expenseTotalR as unknown as any[])[0];
+    const csr = (cashSealR as unknown as any[])[0];
+    const csir = (cashSealIncomeR as unknown as any[])[0];
+    const cser = (cashSealExpenseR as unknown as any[])[0];
 
     const psIncome = n(csir?.ps_income);
     const tpIncome = n(csir?.tp_income);
@@ -4661,14 +4661,14 @@ export class DatabaseStorage implements IStorage {
 
     return {
       salesTotal: n(sr?.total),
-      salesByClient: (salesByClientR as any[]).map(r => ({ clientName: r.client_name, total: n(r.total) })),
+      salesByClient: (salesByClientR as unknown as any[]).map(r => ({ clientName: r.client_name, total: n(r.total) })),
       purchaseTotal: n(pr?.total),
-      purchaseByVendor: (purchaseByVendorR as any[]).map(r => ({ vendorName: r.vendor_name, total: n(r.total) })),
-      purchaseByClient: (purchaseByClientR as any[]).map(r => ({ clientName: r.client_name, total: n(r.total) })),
-      paymentOutAdvanceTotal: n((Array.isArray(poAdvanceR) ? (poAdvanceR as any[])[0] : poAdvanceR)?.total),
-      paymentOutAdvanceByVendor: (poAdvanceByVendorR as any[]).map(r => ({ vendorName: r.vendor_name, total: n(r.total) })),
+      purchaseByVendor: (purchaseByVendorR as unknown as any[]).map(r => ({ vendorName: r.vendor_name, total: n(r.total) })),
+      purchaseByClient: (purchaseByClientR as unknown as any[]).map(r => ({ clientName: r.client_name, total: n(r.total) })),
+      paymentOutAdvanceTotal: n((Array.isArray(poAdvanceR) ? (poAdvanceR as unknown as any[])[0] : poAdvanceR)?.total),
+      paymentOutAdvanceByVendor: (poAdvanceByVendorR as unknown as any[]).map(r => ({ vendorName: r.vendor_name, total: n(r.total) })),
       salaryTotal: n(salr?.total),
-      salaryByClient: (salaryByClientR as any[]).map(r => ({ clientName: r.client_name, total: n(r.total) })),
+      salaryByClient: (salaryByClientR as unknown as any[]).map(r => ({ clientName: r.client_name, total: n(r.total) })),
       grossWage,
       employeePF, employerPF, epfoTotal,
       employeeESIC, employerESIC, esicTotal,
@@ -4693,7 +4693,7 @@ export class DatabaseStorage implements IStorage {
     const [rows] = await pool.query(
       `SELECT id, vendor_code AS vendorCode, name, client_name AS clientName, mobile, address FROM contractors ORDER BY vendor_code`,
     );
-    return rows as any[];
+    return rows as unknown as any[];
   }
 
   async createContractor(data: { vendorCode: string; name: string; clientName: string; mobile?: string; address?: string }): Promise<any> {
@@ -4760,7 +4760,7 @@ export class DatabaseStorage implements IStorage {
        ORDER BY FIELD(e.meal_type,'Breakfast','Lunch','Dinner','Special'), c.vendor_code`,
       [month, year],
     );
-    return rows as any[];
+    return rows as unknown as any[];
   }
 
   async getContractorContractBills(month: number, year: number): Promise<any[]> {
@@ -4774,7 +4774,7 @@ export class DatabaseStorage implements IStorage {
        ORDER BY c.vendor_code`,
       [month, year],
     );
-    return rows as any[];
+    return rows as unknown as any[];
   }
 
   async getContractorContractBillYearlySummary(year: number, clientName: string): Promise<{ month: number; contractBill: number }[]> {
@@ -4787,7 +4787,7 @@ export class DatabaseStorage implements IStorage {
        ORDER BY b.month`,
       [year, clientName],
     );
-    return (rows as any[]).map((row) => ({
+    return (rows as unknown as unknown as any[]).map((row) => ({
       month: Number(row.month),
       contractBill: Number(row.contractBill) || 0,
     }));
@@ -4806,7 +4806,7 @@ export class DatabaseStorage implements IStorage {
        ORDER BY CASE WHEN e.month = 1 THEN 12 ELSE e.month - 1 END`,
       [year, year + 1, clientName],
     );
-    return (rows as any[]).map((row) => ({
+    return (rows as unknown as unknown as any[]).map((row) => ({
       month: Number(row.month),
       invoiceTotal: Number(row.invoiceTotal) || 0,
     }));
@@ -4824,7 +4824,7 @@ export class DatabaseStorage implements IStorage {
         `SELECT id FROM contractors WHERE id IN (${ids.map(() => '?').join(',')})`,
         ids,
       );
-      const foundSet = new Set((found as any[]).map((row) => Number(row.id)));
+      const foundSet = new Set((found as unknown as any[]).map((row) => Number(row.id)));
       for (const id of ids) if (!foundSet.has(id)) throw new Error('Contractor not found');
     }
     for (const row of input.rows) {
@@ -4881,7 +4881,7 @@ export class DatabaseStorage implements IStorage {
         `SELECT id FROM contractors WHERE id IN (${ids.map(() => '?').join(',')})`,
         ids,
       );
-      const foundSet = new Set((found as any[]).map((r) => r.id));
+      const foundSet = new Set((found as unknown as any[]).map((r) => r.id));
       for (const id of ids) if (!foundSet.has(id)) throw new Error('Contractor not found');
     }
     for (const r of input.rows) {
@@ -4936,7 +4936,7 @@ export class DatabaseStorage implements IStorage {
        JOIN contractors c ON c.id = p.contractor_id
        ORDER BY p.payment_date DESC, p.id DESC`,
     );
-    return rows as any[];
+    return rows as unknown as any[];
   }
 
   async createContractorPayment(data: { contractorId: number; paymentDate: string; amount: number; note?: string }): Promise<void> {
@@ -4972,7 +4972,7 @@ export class DatabaseStorage implements IStorage {
          ON p.contractor_id = c.id
        ORDER BY c.vendor_code`,
     );
-    return (rows as any[]).map((r) => ({
+    return (rows as unknown as unknown as any[]).map((r) => ({
       ...r,
       billed: Number(r.billed) || 0,
       specialBill: Number(r.specialBill) || 0,
@@ -5078,7 +5078,7 @@ export class DatabaseStorage implements IStorage {
        ORDER BY c.vendor_code`,
       [year, ...(mon > 0 ? [mon] : []), year, ...(mon > 0 ? [mon] : []), year, ...(mon > 0 ? [mon] : []), ...whereArgs],
     );
-    const contractors = (cRows as any[]).map((r) => {
+    const contractors = (cRows as unknown as any[]).map((r) => {
       const billed = Number(r.billed) || 0;
       const contractBill = Number(r.contractBill) || 0;
       const received = Number(r.received) || 0;

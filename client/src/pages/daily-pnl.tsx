@@ -572,7 +572,7 @@ export default function DailyPnlPage() {
   const buildManpowerFromEmployees = useCallback(() => {
     const dayName = DAY_NAMES[new Date(entryDate + "T00:00:00").getDay()];
     const activeEmps = (employees as any[]).filter(e => e.weeklyOffDay !== dayName);
-    if (!activeEmps.length) return [{ slNo: 1, employeeName: "", basicWagesPerDay: 0 }];
+    if (!activeEmps.length) return [{ slNo: 1, employeeName: "", basicWagesPerDay: 0, leaveBalance: 0 }];
     const now = new Date();
     const curMonth = now.getMonth() + 1;
     const curYear  = now.getFullYear();

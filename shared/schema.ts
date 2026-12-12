@@ -11,7 +11,7 @@ import { permissionKeySchema } from "./permissions";
 export const dailyReports = mysqlTable("daily_reports", {
   id: int("id").autoincrement().primaryKey(),
   reportNumber: int("report_number"), // Auto-incrementing report number
-  date: date("date").notNull().unique(), // One report per day
+  date: date("date", { mode: "string" }).notNull().unique(), // One report per day
   openingBalance: decimal("opening_balance", { precision: 10, scale: 2 }).default("0").notNull(),
   receivedAmount: decimal("received_amount", { precision: 10, scale: 2 }).default("0").notNull(),
   giveByWahid: decimal("give_by_wahid", { precision: 10, scale: 2 }).default("0"),
@@ -139,7 +139,7 @@ export const cashSeals = mysqlTable("cash_seals", {
 export const dailyInventory = mysqlTable("daily_inventory", {
   id: int("id").autoincrement().primaryKey(),
   serialNumber: int("serial_number"),
-  date: date("date").notNull().unique(),
+  date: date("date", { mode: "string" }).notNull().unique(),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -178,7 +178,7 @@ export const clientNames = mysqlTable("client_names", {
   stateName: varchar("state_name", { length: 100 }).default(""),
   stateCode: varchar("state_code", { length: 10 }).default(""),
   clientCode: varchar("client_code", { length: 100 }).default(""),
-  agreementValidTill: date("agreement_valid_till"),
+  agreementValidTill: date("agreement_valid_till", { mode: "string" }),
   attendanceLat: decimal("attendance_lat", { precision: 10, scale: 7 }),
   attendanceLng: decimal("attendance_lng", { precision: 10, scale: 7 }),
   attendanceRadius: int("attendance_radius").default(200),
@@ -189,7 +189,7 @@ export const clientItemRateHistory = mysqlTable("client_item_rate_history", {
   clientId: int("client_id").notNull(),
   itemId: int("item_id").notNull(),
   rate: decimal("rate", { precision: 12, scale: 3 }).notNull(),
-  effectiveFrom: date("effective_from").notNull(),
+  effectiveFrom: date("effective_from", { mode: "string" }).notNull(),
   createdAt: timestamp("created_at").defaultNow(),
 }, table => ({
   clientItemEffective: uniqueIndex("uq_client_item_effective").on(table.clientId, table.itemId, table.effectiveFrom),
@@ -200,8 +200,8 @@ export const clientItemRateHistory = mysqlTable("client_item_rate_history", {
 export const savedMenus = mysqlTable("saved_menus", {
   id: int("id").autoincrement().primaryKey(),
   clientName: text("client_name").notNull(),
-  startDate: date("start_date").notNull(),
-  endDate: date("end_date").notNull(),
+  startDate: date("start_date", { mode: "string" }).notNull(),
+  endDate: date("end_date", { mode: "string" }).notNull(),
   menuData: text("menu_data").notNull(), // JSON string of cell values
   createdAt: timestamp("created_at").defaultNow(),
 });
@@ -212,7 +212,7 @@ export const purchaseRequests = mysqlTable("purchase_requests", {
   serialNumber: int("serial_number"),
   prCode: varchar("pr_code", { length: 50 }),
   clientName: text("client_name").notNull(),
-  date: date("date").notNull(),
+  date: date("date", { mode: "string" }).notNull(),
   status: varchar("status", { length: 500 }).notNull().default("pending"),
   invoiced: int("invoiced").default(0),
   createdBy: text("created_by"),
@@ -261,7 +261,7 @@ export const purchaseInvoices = mysqlTable("purchase_invoices", {
   clientName: text("client_name").notNull(),
   vendorName: text("vendor_name").notNull(),
   vendorInvoiceNo: varchar("vendor_invoice_no", { length: 500 }).notNull().default(""),
-  date: date("date").notNull(),
+  date: date("date", { mode: "string" }).notNull(),
   totalAmount: decimal("total_amount", { precision: 12, scale: 2 }).default("0"),
   totalGst: decimal("total_gst", { precision: 12, scale: 2 }).default("0"),
   grandTotal: decimal("grand_total", { precision: 12, scale: 2 }).default("0"),
@@ -375,13 +375,13 @@ export const employees = mysqlTable("employees", {
   religion: varchar("religion", { length: 100 }), 
   email: varchar("email", { length: 255 }),
   
-  dob: date("dob"),
+  dob: date("dob", { mode: "string" }),
   address: varchar("address", { length: 500 }).default(""),
   permanentAddress: varchar("permanent_address", { length: 500 }).default(""),
   localAddress: varchar("local_address", { length: 500 }).default(""),
   skills: varchar("skills", { length: 500 }).default(""),
-  joiningDate: date("joining_date"),
-  leavingDate: date("leaving_date"),
+  joiningDate: date("joining_date", { mode: "string" }),
+  leavingDate: date("leaving_date", { mode: "string" }),
   leavingReason: varchar("leaving_reason", { length: 500 }).default(""),
   mobile: varchar("mobile", { length: 500 }).default(""),
   weeklyOffDay: varchar("weekly_off_day", { length: 50 }).default(""),
@@ -393,7 +393,7 @@ export const employees = mysqlTable("employees", {
 
 export const employeePhotos = mysqlTable("employee_photos", {
   employeeId: int("employee_id").primaryKey().references(() => employees.id, { onDelete: "cascade" }),
-  photoData: text("photo_data", { mode: "longtext" }).notNull(),
+  photoData: longtext("photo_data").notNull(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
@@ -453,7 +453,7 @@ export const fines = mysqlTable("fines", {
   id: int("id").autoincrement().primaryKey(),
   employeeId: int("employee_id").notNull().references(() => employees.id, { onDelete: 'cascade' }),
   clientName: text("client_name").notNull(),
-  date: date("date").notNull(),
+  date: date("date", { mode: "string" }).notNull(),
   amount: decimal("amount", { precision: 10, scale: 2 }).default("0"),
   reason: varchar("reason", { length: 500 }).default(""),
   realized: boolean("realized").notNull().default(false),
@@ -465,7 +465,7 @@ export const advances = mysqlTable("advances", {
   id: int("id").autoincrement().primaryKey(),
   employeeId: int("employee_id").notNull().references(() => employees.id, { onDelete: 'cascade' }),
   clientName: text("client_name").notNull(),
-  date: date("date").notNull(),
+  date: date("date", { mode: "string" }).notNull(),
   amount: decimal("amount", { precision: 10, scale: 2 }).default("0"),
   purpose: varchar("purpose", { length: 500 }).default(""),
   installments: int("installments").default(1),
@@ -478,12 +478,12 @@ export const overtimeRegister = mysqlTable("overtime_register", {
   id: int("id").autoincrement().primaryKey(),
   employeeId: int("employee_id").notNull().references(() => employees.id, { onDelete: 'cascade' }),
   clientName: text("client_name").notNull(),
-  date: date("date").notNull(),
+  date: date("date", { mode: "string" }).notNull(),
   normalHours: decimal("normal_hours", { precision: 5, scale: 2 }).default("8"),
   overtimeHours: decimal("overtime_hours", { precision: 5, scale: 2 }).default("0"),
   overtimeRate: decimal("overtime_rate", { precision: 10, scale: 2 }).default("0"),
   overtimeAmount: decimal("overtime_amount", { precision: 12, scale: 2 }).default("0"),
-  paidDate: date("paid_date"),
+  paidDate: date("paid_date", { mode: "string" }),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -492,7 +492,7 @@ export const damageDeductions = mysqlTable("damage_deductions", {
   id: int("id").autoincrement().primaryKey(),
   employeeId: int("employee_id").notNull().references(() => employees.id, { onDelete: 'cascade' }),
   clientName: text("client_name").notNull(),
-  date: date("date").notNull(),
+  date: date("date", { mode: "string" }).notNull(),
   amount: decimal("amount", { precision: 10, scale: 2 }).default("0"),
   description: varchar("description", { length: 500 }).default(""),
   createdAt: timestamp("created_at").defaultNow(),
@@ -597,7 +597,7 @@ export const mealDiners = mysqlTable("meal_diners", {
 export const mealRegisterEntries = mysqlTable("meal_register_entries", {
   id: int("id").autoincrement().primaryKey(),
   clientName: varchar("client_name", { length: 255 }).notNull().default(""),
-  entryDate: date("entry_date").notNull(),
+  entryDate: date("entry_date", { mode: "string" }).notNull(),
   dinerCode: varchar("diner_code", { length: 30 }).notNull(),
   dinerName: varchar("diner_name", { length: 255 }).notNull().default(""),
   mealType: varchar("meal_type", { length: 10 }).notNull(),
@@ -619,7 +619,7 @@ export const mealRegisterEntries = mysqlTable("meal_register_entries", {
 export const mealRegisterTpEntries = mysqlTable("meal_register_tp_entries", {
   id: int("id").autoincrement().primaryKey(),
   clientName: varchar("client_name", { length: 255 }).notNull().default(""),
-  entryDate: date("entry_date").notNull(),
+  entryDate: date("entry_date", { mode: "string" }).notNull(),
   mealCode: varchar("meal_code", { length: 20 }).notNull(),
   qty: int("qty").notNull(),
   unitPrice: decimal("unit_price", { precision: 10, scale: 2 }).notNull(),
@@ -1008,7 +1008,7 @@ export const pankajReports = mysqlTable("pankaj_reports", {
   gstMinusTds: decimal("gst_minus_tds", { precision: 12, scale: 2 }).default("0").notNull(),
   fixedAmount: decimal("fixed_amount", { precision: 12, scale: 2 }).default("0").notNull(),
   total: decimal("total", { precision: 12, scale: 2 }).default("0").notNull(),
-  givenDate: date("given_date"),
+  givenDate: date("given_date", { mode: "string" }),
   givenAmount: decimal("given_amount", { precision: 12, scale: 2 }),
   payments: text("payments"),
   createdAt: timestamp("created_at").defaultNow(),
@@ -1033,7 +1033,7 @@ export const selectPankajReportSchema = createSelectSchema(pankajReports, {
 // === UBL DATE ENTRIES (United Breweries Ltd format) ===
 export const ublDateEntries = mysqlTable("ubl_date_entries", {
   id: int("id").autoincrement().primaryKey(),
-  entryDate: date("entry_date").notNull(),
+  entryDate: date("entry_date", { mode: "string" }).notNull(),
   month: int("month").notNull(),
   year: int("year").notNull(),
   weekDay: varchar("week_day", { length: 10 }),
@@ -1087,7 +1087,7 @@ export const ublF3MealTypes = mysqlTable("ubl_f3_meal_types", {
 // === CIPLA DATE ENTRIES (Cipla Limited format) ===
 export const ciplaDateEntries = mysqlTable("cipla_date_entries", {
   id: int("id").autoincrement().primaryKey(),
-  entryDate: date("entry_date").notNull(),
+  entryDate: date("entry_date", { mode: "string" }).notNull(),
   month: int("month").notNull(),
   year: int("year").notNull(),
   weekDay: varchar("week_day", { length: 10 }),
@@ -1117,7 +1117,7 @@ export const selectCiplaDateEntrySchema = createSelectSchema(ciplaDateEntries, {
 // === UBL LUNCH ENTRIES (Lunch Per Day count format) ===
 export const ublLunchEntries = mysqlTable("ubl_lunch_entries", {
   id: int("id").autoincrement().primaryKey(),
-  entryDate: date("entry_date").notNull(),
+  entryDate: date("entry_date", { mode: "string" }).notNull(),
   month: int("month").notNull(),
   year: int("year").notNull(),
   weekDay: varchar("week_day", { length: 10 }),
@@ -1140,7 +1140,7 @@ export const selectUblLunchEntrySchema = createSelectSchema(ublLunchEntries, {
 export const unichEmSnackEntries = mysqlTable("unichem_snack_entries", {
   id: int("id").autoincrement().primaryKey(),
   location: varchar("location", { length: 100 }).notNull(),
-  entryDate: date("entry_date").notNull(),
+  entryDate: date("entry_date", { mode: "string" }).notNull(),
   month: int("month").notNull(),
   year: int("year").notNull(),
   weekDay: varchar("week_day", { length: 10 }),
@@ -1158,7 +1158,7 @@ export type UnichEmSnackEntry = typeof unichEmSnackEntries.$inferSelect;
 export const unichEmLunchEntries = mysqlTable("unichem_lunch_entries", {
   id: int("id").autoincrement().primaryKey(),
   location: varchar("location", { length: 100 }).notNull(),
-  entryDate: date("entry_date").notNull(),
+  entryDate: date("entry_date", { mode: "string" }).notNull(),
   month: int("month").notNull(),
   year: int("year").notNull(),
   weekDay: varchar("week_day", { length: 10 }),
@@ -1190,7 +1190,7 @@ export const insertCiplaaMachineSummarySchema = createInsertSchema(ciplaaMachine
 export const hulDateEntries = mysqlTable("hul_date_entries", {
   id: int("id").autoincrement().primaryKey(),
   location: varchar("location", { length: 20 }).notNull(),
-  entryDate: date("entry_date").notNull(),
+  entryDate: date("entry_date", { mode: "string" }).notNull(),
   month: int("month").notNull(),
   year: int("year").notNull(),
   weekDay: varchar("week_day", { length: 10 }),
@@ -1216,7 +1216,7 @@ export const selectHulDateEntrySchema = createSelectSchema(hulDateEntries, {
 // === HUL KPF Executive/Manager Snacks (Number of Snacks Per Day For Executives & Managers) ===
 export const hulKpfExecSnacks = mysqlTable("hul_kpf_exec_snacks", {
   id: int("id").autoincrement().primaryKey(),
-  entryDate: date("entry_date").notNull(),
+  entryDate: date("entry_date", { mode: "string" }).notNull(),
   month: int("month").notNull(),
   year: int("year").notNull(),
   weekDay: varchar("week_day", { length: 10 }),
@@ -1238,7 +1238,7 @@ export const selectHalfYearlyReturnSchema = createSelectSchema(halfYearlyReturns
 // === DAILY P&L ENTRIES ===
 export const dailyPnlEntries = mysqlTable("daily_pnl_entries", {
   id: int("id").autoincrement().primaryKey(),
-  entryDate: date("entry_date").notNull(),
+  entryDate: date("entry_date", { mode: "string" }).notNull(),
   clientName: varchar("client_name", { length: 255 }).notNull().default("KPF"),
   breakfastItems: text("breakfast_items"),
   lunchItems: text("lunch_items"),
@@ -1262,7 +1262,7 @@ export const insertDailyPnlEntrySchema = createInsertSchema(dailyPnlEntries).omi
 // === PEC VENTURES PRIVATE LIMITED — Canteen Expense Per Day ===
 export const pecVenturesEntries = mysqlTable("pec_ventures_entries", {
   id: int("id").autoincrement().primaryKey(),
-  entryDate: date("entry_date").notNull().unique(),
+  entryDate: date("entry_date", { mode: "string" }).notNull().unique(),
   month: int("month").notNull(),
   year: int("year").notNull(),
   weekDay: varchar("week_day", { length: 10 }),
@@ -1385,7 +1385,7 @@ export const dailyAttendanceLogs = mysqlTable("daily_attendance_logs", {
   id: int("id").autoincrement().primaryKey(),
   employeeId: int("employee_id").notNull().references(() => employees.id, { onDelete: 'cascade' }),
   clientName: varchar("client_name", { length: 500 }).notNull(),
-  attendanceDate: date("attendance_date").notNull(),
+  attendanceDate: date("attendance_date", { mode: "string" }).notNull(),
   status: varchar("status", { length: 10 }).notNull().default("P"),
   scannedAt: timestamp("scanned_at").defaultNow(),
   scannedLat: decimal("scanned_lat", { precision: 10, scale: 7 }),
@@ -1490,7 +1490,7 @@ export type InsertWeeklyMenuItem = z.infer<typeof insertWeeklyMenuItemSchema>;
 
 // === CANTEEN SALES TABLE ===
 export const canteenSales = mysqlTable("canteen_sales", {
-  recordDate: date("record_date").primaryKey(),
+  recordDate: date("record_date", { mode: "string" }).primaryKey(),
   bfCount: int("bf_count").default(0),
   bfAmt: int("bf_amt").default(0),
   luVeg: int("lu_veg").default(0),

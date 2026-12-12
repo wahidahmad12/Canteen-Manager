@@ -1843,7 +1843,7 @@ function UnichemSnackTab({ month, year, loadKey = 0 }: { month: number; year: nu
           ) : rows.map((row, idx) => {
             const isSun = isSunday(row.entryDate);
             const cardBg = isSun ? "bg-amber-50 border-amber-300 dark:bg-amber-900/20" : "bg-white dark:bg-gray-900 border-gray-200";
-            const mblFld = (f: keyof UnichemSnackRow, label: string) => (
+            const mblFld = (f: keyof SnackRow, label: string) => (
               <div className="flex flex-col items-center bg-gray-50 dark:bg-gray-800/50 rounded-lg p-1.5">
                 <span className="text-xs text-gray-400 mb-1">{label}</span>
                 <input type="number" min={0} inputMode="numeric" value={(row as any)[f]||""}
@@ -6418,7 +6418,7 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
             <tr>
               <td colSpan={3} style={tdTot}>Total</td>
               {(['breakfast','lunch','eveningSnacks','nightSnacks','guestBreakfast','guestLunch','guestEveningSnacks','guestNightSnacks'] as (keyof HulRow)[]).map(f => (
-                <td key={f as string} style={tdTot}>{rows.reduce((s,r) => s+(r[f]||0), 0) || ''}</td>
+                <td key={f as string} style={tdTot}>{rows.reduce((s,r) => s+(Number(r[f])||0), 0) || ''}</td>
               ))}
             </tr>
           </tbody>
@@ -7360,7 +7360,7 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
               <tr>
                 <td colSpan={3} style={tdTot}>Total</td>
                 {(['snacks','biscuit','chips','coldDrinkWater','shiftOfficerBreakfast'] as (keyof ExecSnackRow)[]).map(f => (
-                  <td key={f as string} style={tdTot}>{execRows.reduce((s,r) => s+(r[f]||0), 0) || ''}</td>
+                  <td key={f as string} style={tdTot}>{execRows.reduce((s,r) => s+(Number(r[f])||0), 0) || ''}</td>
                 ))}
               </tr>
             </tbody>
@@ -7708,7 +7708,7 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
               );
             })}
             <tr><td colSpan={3} style={tdTot}>Total</td>
-              {(['breakfast','lunch','eveningSnacks','nightSnacks','guestBreakfast','guestLunch','guestEveningSnacks','guestNightSnacks'] as (keyof HulRow)[]).map(f=><td key={f as string} style={tdTot}>{kpfRows.reduce((s,r)=>s+(r[f]||0),0)||''}</td>)}
+              {(['breakfast','lunch','eveningSnacks','nightSnacks','guestBreakfast','guestLunch','guestEveningSnacks','guestNightSnacks'] as (keyof HulRow)[]).map(f=><td key={f as string} style={tdTot}>{kpfRows.reduce((s,r)=>s+(Number(r[f])||0),0)||''}</td>)}
             </tr>
           </tbody>
         </table>
@@ -7736,7 +7736,7 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
               );
             })}
             <tr><td colSpan={3} style={tdTot}>Total</td>
-              {(['breakfast','lunch','eveningSnacks','nightSnacks','guestBreakfast','guestLunch','guestEveningSnacks','guestNightSnacks'] as (keyof HulRow)[]).map(f=><td key={f as string} style={tdTot}>{tecRows.reduce((s,r)=>s+(r[f]||0),0)||''}</td>)}
+              {(['breakfast','lunch','eveningSnacks','nightSnacks','guestBreakfast','guestLunch','guestEveningSnacks','guestNightSnacks'] as (keyof HulRow)[]).map(f=><td key={f as string} style={tdTot}>{tecRows.reduce((s,r)=>s+(Number(r[f])||0),0)||''}</td>)}
             </tr>
           </tbody>
         </table>

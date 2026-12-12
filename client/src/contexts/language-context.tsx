@@ -24,7 +24,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem("app-lang", l);
   };
 
-  const tr = (key: TranslationKey): string => t[lang][key] as string;
+  const tr = (key: TranslationKey): string => (t[lang] as Record<TranslationKey, string>)[key] ?? t.en[key];
 
   return (
     <LanguageContext.Provider value={{ lang, setLang, tr }}>

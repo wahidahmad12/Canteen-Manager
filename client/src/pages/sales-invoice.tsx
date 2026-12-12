@@ -1,3 +1,4 @@
+import type * as ExcelJS from "exceljs";
 import { useState, useEffect, useRef } from "react";
 import { Layout } from "@/components/layout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";

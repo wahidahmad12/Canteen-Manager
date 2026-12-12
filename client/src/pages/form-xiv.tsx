@@ -32,7 +32,6 @@ export default function FormXIV() {
   });
 
   if (isLoading) {
-    const officeAddress = djOfficeAddress(clients?.find(c => c.name === employee.clientName)?.stateName);
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="animate-spin w-8 h-8 border-4 border-indigo-500 border-t-transparent rounded-full" />
@@ -47,6 +46,8 @@ export default function FormXIV() {
       </div>
     );
   }
+
+  const officeAddress = djOfficeAddress(clients?.find(c => c.name === employee.clientName)?.stateName);
 
   return (
     <div className={`${viewMode === 'card' ? 'max-w-2xl' : 'max-w-3xl'} mx-auto p-4 sm:p-8`}>

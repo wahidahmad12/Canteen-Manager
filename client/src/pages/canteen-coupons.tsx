@@ -278,7 +278,7 @@ export default function CanteenCouponsPage() {
                   </select>
                 </div>
               </div>
-              <Button variant="link" className="px-0 no-print" onClick={() => { setFDate(localDate(new Date())); setFMonth(""); setFYear(""); setFClient(""); }}>Reset to Today</Button>
+              <Button variant="ghost" className="px-0 no-print" onClick={() => { setFDate(localDate(new Date())); setFMonth(""); setFYear(""); setFClient(""); }}>Reset to Today</Button>
 
               {!fClient ? (
                 <p className="py-8 text-center text-muted-foreground">Select a client to view the report.</p>

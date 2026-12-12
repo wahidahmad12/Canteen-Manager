@@ -326,7 +326,7 @@ export function useItemMaster(type?: string) {
 export function useCreateItemMasterItem() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: { itemName: string; uom?: string; rate?: string; hsnCode?: string; gstPercent?: string; itemType?: string }) => {
+    mutationFn: async (data: { itemName: string; uom?: string; rate?: string; hsnCode?: string; gstPercent?: string; itemType?: string; itemCategory?: string }) => {
       const res = await fetch(api.itemMaster.create.path, {
         method: api.itemMaster.create.method,
         headers: { "Content-Type": "application/json" },
@@ -348,7 +348,7 @@ export function useCreateItemMasterItem() {
 export function useUpdateItemMasterItem() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...data }: { id: number; itemName?: string; uom?: string; rate?: string; hsnCode?: string; gstPercent?: string; itemType?: string }) => {
+    mutationFn: async ({ id, ...data }: { id: number; itemName?: string; uom?: string; rate?: string; hsnCode?: string; gstPercent?: string; itemType?: string; itemCategory?: string }) => {
       const url = buildUrl(api.itemMaster.update.path, { id });
       const res = await fetch(url, {
         method: api.itemMaster.update.method,
