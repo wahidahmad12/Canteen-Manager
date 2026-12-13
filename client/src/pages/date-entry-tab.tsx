@@ -3911,7 +3911,7 @@ function SpecialOrderTab({ month, year, apiPath, title, splitByCategory = false 
     const renderSection = (sectionRows: SpecialOrderRow[], sectionTitle: string) => {
       const bodyRows = sectionRows.map((row, idx) => `
         <tr>
-          <td style="${td(idx)}text-align:center;">${row.slNo}</td>
+          <td style="${td(idx)}text-align:center;">${splitByCategory ? idx + 1 : row.slNo}</td>
           <td style="${td(idx)}text-align:center;">${escapeHtml(safeFormat(row.dateOfSupply))}</td>
           <td style="${td(idx)}text-align:left;">${escapeHtml(row.particulars)}</td>
           <td style="${td(idx)}text-align:center;">${row.qty || ''}</td>
