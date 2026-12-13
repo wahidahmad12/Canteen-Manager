@@ -7,6 +7,7 @@ import { CLIENT_COUPON_TYPES } from "../shared/client-coupons";
 import { api } from "@shared/routes";
 import { apiPermissionKeys } from "@shared/permissions";
 import { calculateProfessionalTax } from "@shared/professional-tax";
+import { calculatePoAllocations } from "@shared/po-allocation";
 import { registerVendorRoutes } from "./vendor-routes";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
@@ -2735,8 +2736,9 @@ export async function registerRoutes(
       const po = await storage.getPurchaseOrder(Number(req.params.id));
       if (!po) return res.status(404).json({ message: "Purchase order not found" });
       const allInvoices = await storage.getSalesInvoices();
+      const allPurchaseOrders = await storage.getPurchaseOrders();
       const linkedInvoices = allInvoices.filter(inv => salesInvoicePoIds(inv).includes(po.id));
-      const usedAmount = linkedInvoices.reduce((sum, inv) => sum + Number(inv.billAmount), 0);
+      const usedAmount = calculatePoAllocations(allInvoices, allPurchaseOrders).usedByPo.get(po.id) || 0;
       const balance = Math.round((Number(po.poAmount) - usedAmount) * 100) / 100;
       res.json({ poId: po.id, poAmount: Number(po.poAmount), usedAmount, balance, invoiceCount: linkedInvoices.length });
     } catch (err: any) {
@@ -2906,14 +2908,8 @@ export async function registerRoutes(
           pos.push(po);
         }
         if (!bypassPO) {
-          // Per-PO used amounts (an invoice counts against every PO it is linked to).
-          const usedByPo = new Map<number, number>(pos.map(p => [p.id, 0]));
-          for (const inv of allInvoices) {
-            const ids = salesInvoicePoIds(inv);
-            for (const id of ids) {
-              if (usedByPo.has(id)) usedByPo.set(id, (usedByPo.get(id) || 0) + Number(inv.billAmount));
-            }
-          }
+          const allPurchaseOrders = await storage.getPurchaseOrders();
+          const { usedByPo } = calculatePoAllocations(allInvoices, allPurchaseOrders);
           // Oldest-first allocation: consume the invoice amount from the oldest PO first,
           // then carry the remainder to the next (newer) PO; reject if any PO is overdrawn.
           const sortedPos = [...pos].sort((a, b) => new Date(a.poDate).getTime() - new Date(b.poDate).getTime());
@@ -2996,14 +2992,9 @@ export async function registerRoutes(
         }
         if (!bypassPO) {
           const allInvoices = await storage.getSalesInvoices();
-          const usedByPo = new Map<number, number>(pos.map(p => [p.id, 0]));
-          for (const inv of allInvoices) {
-            if (inv.id === existing.id) continue;
-            const ids = salesInvoicePoIds(inv);
-            for (const id of ids) {
-              if (usedByPo.has(id)) usedByPo.set(id, (usedByPo.get(id) || 0) + Number(inv.billAmount));
-            }
-          }
+          const priorInvoices = allInvoices.filter(inv => inv.id !== existing.id);
+          const allPurchaseOrders = await storage.getPurchaseOrders();
+          const { usedByPo } = calculatePoAllocations(priorInvoices, allPurchaseOrders);
           const sortedPos = [...pos].sort((a, b) => new Date(a.poDate).getTime() - new Date(b.poDate).getTime());
           let remaining = effectiveBillAmount;
           for (const p of sortedPos) {
