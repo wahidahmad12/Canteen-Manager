@@ -142,7 +142,6 @@ function buildPrintHtml(inv: {
   invoiceNumber: string; invoiceDate: string; poNumber: string; poDate: string; vendorCode: string;
   billToName: string; billToAddress: string; placeOfSupply: string; billToGstin: string;
   shipToName: string; shipToAddress: string; notes: string; items: TaxInvoiceItem[];
-  poAllocations: { poNumber: string; poDate: string; poAmount: number; previouslyUsed: number; allocated: number; balance: number }[];
 }, logoSrc: string, autoPrint = true, signatureMode: "blank" | "stamp" | "dsc" = "blank", signatureSrc?: string): string {
   const totalTaxable = inv.items.reduce((s, it) => s + itemTotal(it), 0);
   const totalIgst = inv.items.reduce((s, it) => s + itemIgst(it), 0);
@@ -191,15 +190,6 @@ function buildPrintHtml(inv: {
     </tr>`).join("");
 
   const head = "#cce6f4";
-  const poAllocationRows = inv.poAllocations.map(allocation => `
-    <tr>
-      <td class="b" style="padding:4px;">${esc(allocation.poNumber)}</td>
-      <td class="b" style="text-align:center;padding:4px;">${esc(allocation.poDate)}</td>
-      <td class="b" style="text-align:right;padding:4px;">${fmt(allocation.poAmount)}</td>
-      <td class="b" style="text-align:right;padding:4px;">${fmt(allocation.previouslyUsed)}</td>
-      <td class="b" style="text-align:right;padding:4px;font-weight:700;">${fmt(allocation.allocated)}</td>
-      <td class="b" style="text-align:right;padding:4px;">${fmt(allocation.balance)}</td>
-    </tr>`).join("");
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Tax Invoice ${esc(inv.invoiceNumber)}</title>
   <style>
     @page { size: A4; margin: 10mm; }
@@ -252,16 +242,6 @@ function buildPrintHtml(inv: {
       </td>
     </tr>
   </table>
-  ${poAllocationRows ? `<table class="b" style="border-top:none;">
-    <thead><tr style="background:${head};">
-      <th class="b" style="padding:4px;">PO Number</th>
-      <th class="b" style="padding:4px;">PO Date</th>
-      <th class="b" style="padding:4px;">PO Amount</th>
-      <th class="b" style="padding:4px;">Used Before</th>
-      <th class="b" style="padding:4px;">This Invoice (Taxable)</th>
-      <th class="b" style="padding:4px;">Balance After</th>
-    </tr></thead><tbody>${poAllocationRows}</tbody>
-  </table>` : ""}
   <table class="b" style="border-top:none;">
     <tr>
       <td class="b" style="width:50%;vertical-align:top;padding:5px;">
@@ -820,7 +800,6 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
   function invoiceHtml(inv: TaxInvoice, autoPrint = true, signatureMode: "blank" | "stamp" | "dsc" = "blank") {
     const logoSrc = new URL(logoPath, window.location.origin).href;
     const signatureSrc = signatureMode === "stamp" ? new URL(signaturePath, window.location.origin).href : undefined;
-    const taxableTotal = inv.items.reduce((sum, item) => sum + itemTotal(item), 0);
     return buildPrintHtml({
       invoiceNumber: inv.invoiceNumber,
       invoiceDate: inv.invoiceDate,
@@ -835,7 +814,6 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
       shipToAddress: inv.shipToAddress || "",
       notes: inv.notes || "",
       items: inv.items,
-      poAllocations: getPoAllocations(inv.poNumber || "", taxableTotal, [inv.invoiceNumber]),
     }, logoSrc, autoPrint, signatureMode, signatureSrc);
   }
 
