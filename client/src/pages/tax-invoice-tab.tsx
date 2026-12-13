@@ -414,7 +414,12 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
       const p = d.split("-");
       return p.length === 3 ? `${p[2]}-${p[1]}-${p[0]}` : d;
     };
-    paired.sort((a, b) => new Date(toKey(a.d)).getTime() - new Date(toKey(b.d)).getTime());
+    paired.sort((a, b) => {
+      const ta = new Date(toKey(a.d)).getTime();
+      const tb = new Date(toKey(b.d)).getTime();
+      if (isNaN(ta) || isNaN(tb)) return 0;
+      return ta - tb;
+    });
     setPoNumber(paired.map(p => p.n).join(", "));
     setPoDate(paired.map(p => p.d).join(", "));
   }
@@ -579,7 +584,14 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
       const totalBillAmount = Math.round((billAmount + gstAmount) * 100) / 100;
       const gstPercent = billAmount > 0 ? Math.round((gstAmount / billAmount) * 10000) / 100 : 0;
       const matchedPoList = splitList(poNumber).map(n => purchaseOrders.find(p => p.poNumber === n)).filter(Boolean) as typeof purchaseOrders;
-      matchedPoList.sort((a, b) => new Date(a.poDate).getTime() - new Date(b.poDate).getTime());
+      matchedPoList.sort((a, b) => {
+        const ta = new Date(a.poDate).getTime();
+        const tb = new Date(b.poDate).getTime();
+        if (isNaN(ta) && isNaN(tb)) return 0;
+        if (isNaN(ta)) return 1;
+        if (isNaN(tb)) return -1;
+        return ta - tb;
+      });
       const matchedPo = matchedPoList[0];
       const matchedPoIds = matchedPoList.map(p => p.id).join(",");
       const selectedClient = clients.find(c => c.name === billToName);

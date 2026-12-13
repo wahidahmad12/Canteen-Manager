@@ -253,15 +253,44 @@ function InvoiceFormDialog({ invoice, onClose, clients, purchaseOrders, allInvoi
   }).sort((a, b) => new Date(b.poDate).getTime() - new Date(a.poDate).getTime());
 
   const selectedPOs = purchaseOrders.filter(po => selectedPoIds.includes(po.id));
-  const selectedPO = selectedPOs.length > 0 ? selectedPOs[0] : null;
-  const poTotalAmount = selectedPOs.reduce((s, p) => s + Number(p.poAmount), 0);
-  const poUsedAmount = selectedPOs.length > 0
-    ? allInvoices
-        .filter(inv => inv.id !== invoice?.id && invPoIds(inv).some(i => selectedPoIds.includes(i)))
-        .reduce((sum, inv) => sum + Number(inv.billAmount), 0)
-    : 0;
-  const poBalance = selectedPOs.length > 0 ? Math.round((poTotalAmount - poUsedAmount) * 100) / 100 : 0;
-  const isBillExceedsPO = selectedPO && !bypassPO ? billAmount > poBalance : false;
+  // Sort selected POs oldest-first by poDate so consumption happens oldest first
+  const sortedSelectedPOs = [...selectedPOs].sort((a, b) => {
+    const ta = new Date(a.poDate).getTime();
+    const tb = new Date(b.poDate).getTime();
+    if (isNaN(ta) && isNaN(tb)) return 0;
+    if (isNaN(ta)) return 1;
+    if (isNaN(tb)) return -1;
+    return ta - tb;
+  });
+  const selectedPO = sortedSelectedPOs.length > 0 ? sortedSelectedPOs[0] : null;
+
+  // Calculate per-PO used amounts and remaining balances across allInvoices (excluding current editing invoice)
+  const poUsedMap = new Map<number, number>();
+  for (const inv of allInvoices) {
+    if (invoice && inv.id === invoice.id) continue;
+    const invIds = invPoIds(inv);
+    const amt = Number(inv.billAmount) || 0;
+    for (const id of invIds) {
+      poUsedMap.set(id, (poUsedMap.get(id) || 0) + amt);
+    }
+  }
+
+  // Oldest-first allocation of billAmount across sortedSelectedPOs
+  let remainingBill = billAmount;
+  const poAllocationDetails: { po: typeof sortedSelectedPOs[0]; allocated: number; balance: number }[] = [];
+  for (const po of sortedSelectedPOs) {
+    const poAmt = Number(po.poAmount) || 0;
+    const used = poUsedMap.get(po.id) || 0;
+    const poBal = Math.max(Math.round((poAmt - used) * 100) / 100, 0);
+    const alloc = Math.round(Math.min(Math.max(remainingBill, 0), poBal) * 100) / 100;
+    poAllocationDetails.push({ po, allocated: alloc, balance: Math.round((poBal - alloc) * 100) / 100 });
+    remainingBill = Math.round((remainingBill - alloc) * 100) / 100;
+  }
+
+  const poTotalAmount = sortedSelectedPOs.reduce((s, p) => s + Number(p.poAmount), 0);
+  const poUsedAmount = sortedSelectedPOs.reduce((s, p) => s + (poUsedMap.get(p.id) || 0), 0);
+  const poBalance = Math.round((poTotalAmount - poUsedAmount) * 100) / 100;
+  const isBillExceedsPO = selectedPO && !bypassPO && remainingBill > 0.005;
 
   useEffect(() => {
     if (isEdit || !clientName) return;
