@@ -220,6 +220,7 @@ export interface IStorage {
   getAdminPin(): Promise<string>;
   setAdminPin(pin: string): Promise<void>;
   verifyAdminPin(pin: string): Promise<boolean>;
+  isAdminPinDefault(): Promise<boolean>;
   getUsers(): Promise<SafeUser[]>;
   getUserById(id: number): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
@@ -990,24 +991,45 @@ export class DatabaseStorage implements IStorage {
   async getAdminPin(): Promise<string> {
     const settings = await db.select().from(adminSettings);
     if (settings.length === 0) {
-      await db.insert(adminSettings).values({ adminPin: "1234" });
-      return "1234";
+      const hashed = await bcrypt.hash("1234", 10);
+      await db.insert(adminSettings).values({ adminPin: hashed });
+      return hashed;
     }
-    return settings[0].adminPin;
+    const stored = settings[0].adminPin;
+    if (stored && !stored.startsWith("$2")) {
+      const hashed = await bcrypt.hash(stored, 10);
+      await db.update(adminSettings).set({ adminPin: hashed }).where(eq(adminSettings.id, settings[0].id));
+      return hashed;
+    }
+    return stored;
   }
 
   async setAdminPin(pin: string): Promise<void> {
+    const hashed = await bcrypt.hash(pin, 10);
     const settings = await db.select().from(adminSettings);
     if (settings.length === 0) {
-      await db.insert(adminSettings).values({ adminPin: pin });
+      await db.insert(adminSettings).values({ adminPin: hashed });
     } else {
-      await db.update(adminSettings).set({ adminPin: pin }).where(eq(adminSettings.id, settings[0].id));
+      await db.update(adminSettings).set({ adminPin: hashed }).where(eq(adminSettings.id, settings[0].id));
     }
   }
 
   async verifyAdminPin(pin: string): Promise<boolean> {
     const storedPin = await this.getAdminPin();
-    return storedPin === pin;
+    if (!storedPin) return false;
+    if (!storedPin.startsWith("$2")) {
+      if (storedPin !== pin) return false;
+      await this.setAdminPin(pin);
+      return true;
+    }
+    return bcrypt.compare(pin, storedPin);
+  }
+
+  async isAdminPinDefault(): Promise<boolean> {
+    const storedPin = await this.getAdminPin();
+    if (!storedPin) return true;
+    if (!storedPin.startsWith("$2")) return storedPin === "1234";
+    return bcrypt.compare("1234", storedPin);
   }
 
   async getUsers(): Promise<SafeUser[]> {

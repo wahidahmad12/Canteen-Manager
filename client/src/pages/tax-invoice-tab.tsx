@@ -408,8 +408,15 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
       numbers.push(po.poNumber);
       dates.push(toDisplayDate(po.poDate));
     }
-    setPoNumber(numbers.join(", "));
-    setPoDate(dates.join(", "));
+    // keep oldest-first by poDate so the balance is consumed from the oldest PO first
+    const paired = numbers.map((n, i) => ({ n, d: dates[i] || "" }));
+    const toKey = (d: string) => {
+      const p = d.split("-");
+      return p.length === 3 ? `${p[2]}-${p[1]}-${p[0]}` : d;
+    };
+    paired.sort((a, b) => new Date(toKey(a.d)).getTime() - new Date(toKey(b.d)).getTime());
+    setPoNumber(paired.map(p => p.n).join(", "));
+    setPoDate(paired.map(p => p.d).join(", "));
   }
 
   function resetForm() {
@@ -572,6 +579,7 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
       const totalBillAmount = Math.round((billAmount + gstAmount) * 100) / 100;
       const gstPercent = billAmount > 0 ? Math.round((gstAmount / billAmount) * 10000) / 100 : 0;
       const matchedPoList = splitList(poNumber).map(n => purchaseOrders.find(p => p.poNumber === n)).filter(Boolean) as typeof purchaseOrders;
+      matchedPoList.sort((a, b) => new Date(a.poDate).getTime() - new Date(b.poDate).getTime());
       const matchedPo = matchedPoList[0];
       const matchedPoIds = matchedPoList.map(p => p.id).join(",");
       const selectedClient = clients.find(c => c.name === billToName);
@@ -723,28 +731,43 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
       if (matchedPo) {
         const taxableTotal = Math.round(items.filter(it => it.itemName.trim()).reduce((s, it) => s + itemTotal(it), 0) * 100) / 100;
         // With several POs the invoice is checked against their combined amount
-        const poAmt = matchedPos.reduce((sum, p) => sum + (Number(p.poAmount) || 0), 0);
-        const matchedIds = new Set(matchedPos.map(p => p.id));
-        // Cumulative check: one PO can hold multiple invoices, but all invoices together must not exceed the PO amount
-        let usedAmount = 0;
+        // Oldest-first allocation: consume the invoice amount from the oldest PO first,
+        // then carry the remainder to the next (newer) PO.
+        const sortedPos = [...matchedPos].sort((a, b) => new Date(a.poDate).getTime() - new Date(b.poDate).getTime());
+        const perPoUsed = new Map<number, number>(sortedPos.map(p => [p.id, 0]));
         try {
           const res = await fetch("/api/sales-invoices", { credentials: "include" });
           if (res.ok) {
             const salesList: { id: number; billNumber: string; billAmount: string; poId: number | null; poIds?: string | null }[] = await res.json();
-            usedAmount = salesList
-              .filter(s => (!editing || s.billNumber !== editing.invoiceNumber) && (s.poIds ? s.poIds.split(",").map(Number) : (s.poId != null ? [s.poId] : [])).some(i => matchedIds.has(i)))
-              .reduce((sum, s) => sum + (Number(s.billAmount) || 0), 0);
+            for (const s of salesList) {
+              if (editing && s.billNumber === editing.invoiceNumber) continue;
+              const ids = s.poIds ? s.poIds.split(",").map(Number) : (s.poId != null ? [s.poId] : []);
+              for (const id of ids) {
+                if (perPoUsed.has(id)) perPoUsed.set(id, (perPoUsed.get(id) || 0) + (Number(s.billAmount) || 0));
+              }
+            }
           }
-        } catch { /* if fetch fails, fall back to single-invoice check */ }
+        } catch { /* if fetch fails, fall back to combined check */ }
         const fmtInr = (v: number) => `₹${v.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
-        if (Math.round((usedAmount + taxableTotal) * 100) / 100 > poAmt) {
+        // Allocate taxableTotal across POs oldest-first and verify each PO has enough balance.
+        let remaining = taxableTotal;
+        const allocation: { po: typeof sortedPos[number]; amount: number; balance: number }[] = [];
+        for (const p of sortedPos) {
+          const poBal = Math.round(((Number(p.poAmount) || 0) - (perPoUsed.get(p.id) || 0)) * 100) / 100;
+          const alloc = Math.round(Math.min(remaining, poBal) * 100) / 100;
+          allocation.push({ po: p, amount: alloc, balance: Math.round((poBal - alloc) * 100) / 100 });
+          remaining = Math.round((remaining - alloc) * 100) / 100;
+        }
+        if (remaining > 0.005) {
+          const totalBal = sortedPos.reduce((s, p) => s + ((Number(p.poAmount) || 0) - (perPoUsed.get(p.id) || 0)), 0);
           toast({
             title: "Exceeds Total PO amount",
-            description: `Exceeds Total PO amount ${fmtInr(poAmt)}. Already billed on this PO: ${fmtInr(usedAmount)}. This invoice (without GST): ${fmtInr(taxableTotal)}. Balance left: ${fmtInr(Math.max(poAmt - usedAmount, 0))}. Invoice not saved.`,
+            description: `Oldest-first allocation: ${allocation.map(a => `${a.po.poNumber} ₹${a.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`).join(" → ")}. Total PO balance left: ${fmtInr(Math.max(totalBal, 0))}. This invoice (without GST): ${fmtInr(taxableTotal)}. Invoice not saved.`,
             variant: "destructive",
           });
           return;
         }
+        // show allocation summary on success path is handled by the normal save toast below
       }
       saveMutation.mutate();
     } finally {

@@ -591,10 +591,32 @@ export async function registerRoutes(
     });
   });
 
-  app.post(api.admin.verifyPin.path, requireAdmin, async (req, res) => {
+  // Brute-force protection for the admin PIN: 5 failed attempts per session/IP -> 15 min lockout.
+  const pinAttempts = new Map<string, { count: number; lockedUntil: number }>();
+  const pinKey = (req: any) => (req.ip || req.socket?.remoteAddress || "unknown") + ":" + (req.session?.userId || "anon");
+  const pinLockout = (req: any, res: any, next: any) => {
+    const key = pinKey(req);
+    const state = pinAttempts.get(key);
+    if (state && state.lockedUntil > Date.now()) {
+      const secs = Math.ceil((state.lockedUntil - Date.now()) / 1000);
+      return res.status(429).json({ message: `Too many failed attempts. Try again in ${secs}s.` });
+    }
+    next();
+  };
+
+  app.post(api.admin.verifyPin.path, requireAdmin, pinLockout, async (req, res) => {
     try {
       const { pin } = api.admin.verifyPin.input.parse(req.body);
       const valid = await storage.verifyAdminPin(pin);
+      const key = pinKey(req);
+      if (!valid) {
+        const state = pinAttempts.get(key) || { count: 0, lockedUntil: 0 };
+        state.count += 1;
+        if (state.count >= 5) state.lockedUntil = Date.now() + 15 * 60 * 1000;
+        pinAttempts.set(key, state);
+      } else {
+        pinAttempts.delete(key);
+      }
       res.json({ valid });
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -602,6 +624,12 @@ export async function registerRoutes(
       }
       throw err;
     }
+  });
+
+  // Force a PIN change when the default "1234" is still in use.
+  app.get("/api/admin/pin-status", requireAdmin, async (_req, res) => {
+    const isDefault = await storage.isAdminPinDefault();
+    res.json({ mustChange: isDefault });
   });
 
   app.post(api.admin.changePin.path, requireAdmin, async (req, res) => {
@@ -2878,11 +2906,28 @@ export async function registerRoutes(
           pos.push(po);
         }
         if (!bypassPO) {
-          const usedAmount = allInvoices.filter(inv => salesInvoicePoIds(inv).some(i => poIdList.includes(i))).reduce((sum, inv) => sum + Number(inv.billAmount), 0);
-          const totalPo = pos.reduce((s, p) => s + Number(p.poAmount), 0);
-          const balance = Math.round((totalPo - usedAmount) * 100) / 100;
-          if (Number(billAmount) > balance) {
-            return res.status(400).json({ message: `Bill Amount (₹${Number(billAmount).toFixed(2)}) exceeds PO remaining balance (₹${balance.toFixed(2)})` });
+          // Per-PO used amounts (an invoice counts against every PO it is linked to).
+          const usedByPo = new Map<number, number>(pos.map(p => [p.id, 0]));
+          for (const inv of allInvoices) {
+            const ids = salesInvoicePoIds(inv);
+            for (const id of ids) {
+              if (usedByPo.has(id)) usedByPo.set(id, (usedByPo.get(id) || 0) + Number(inv.billAmount));
+            }
+          }
+          // Oldest-first allocation: consume the invoice amount from the oldest PO first,
+          // then carry the remainder to the next (newer) PO; reject if any PO is overdrawn.
+          const sortedPos = [...pos].sort((a, b) => new Date(a.poDate).getTime() - new Date(b.poDate).getTime());
+          let remaining = Number(billAmount);
+          const alloc: { po: typeof sortedPos[number]; amount: number }[] = [];
+          for (const p of sortedPos) {
+            const bal = Math.round(((Number(p.poAmount) || 0) - (usedByPo.get(p.id) || 0)) * 100) / 100;
+            const a = Math.round(Math.min(Math.max(remaining, 0), Math.max(bal, 0)) * 100) / 100;
+            alloc.push({ po: p, amount: a });
+            remaining = Math.round((remaining - a) * 100) / 100;
+          }
+          if (remaining > 0.005) {
+            const totalBal = sortedPos.reduce((s, p) => s + ((Number(p.poAmount) || 0) - (usedByPo.get(p.id) || 0)), 0);
+            return res.status(400).json({ message: `Bill Amount (₹${Number(billAmount).toFixed(2)}) exceeds PO remaining balance (₹${(Math.round(totalBal * 100) / 100).toFixed(2)})` });
           }
         }
       }
@@ -2951,11 +2996,24 @@ export async function registerRoutes(
         }
         if (!bypassPO) {
           const allInvoices = await storage.getSalesInvoices();
-          const usedAmount = allInvoices.filter(inv => inv.id !== existing.id && salesInvoicePoIds(inv).some(i => targetPoIds.includes(i))).reduce((sum, inv) => sum + Number(inv.billAmount), 0);
-          const totalPo = pos.reduce((s, p) => s + Number(p.poAmount), 0);
-          const balance = Math.round((totalPo - usedAmount) * 100) / 100;
-          if (effectiveBillAmount > balance) {
-            return res.status(400).json({ message: `Bill Amount (₹${effectiveBillAmount.toFixed(2)}) exceeds PO remaining balance (₹${balance.toFixed(2)})` });
+          const usedByPo = new Map<number, number>(pos.map(p => [p.id, 0]));
+          for (const inv of allInvoices) {
+            if (inv.id === existing.id) continue;
+            const ids = salesInvoicePoIds(inv);
+            for (const id of ids) {
+              if (usedByPo.has(id)) usedByPo.set(id, (usedByPo.get(id) || 0) + Number(inv.billAmount));
+            }
+          }
+          const sortedPos = [...pos].sort((a, b) => new Date(a.poDate).getTime() - new Date(b.poDate).getTime());
+          let remaining = effectiveBillAmount;
+          for (const p of sortedPos) {
+            const bal = Math.round(((Number(p.poAmount) || 0) - (usedByPo.get(p.id) || 0)) * 100) / 100;
+            const a = Math.round(Math.min(Math.max(remaining, 0), Math.max(bal, 0)) * 100) / 100;
+            remaining = Math.round((remaining - a) * 100) / 100;
+          }
+          if (remaining > 0.005) {
+            const totalBal = sortedPos.reduce((s, p) => s + ((Number(p.poAmount) || 0) - (usedByPo.get(p.id) || 0)), 0);
+            return res.status(400).json({ message: `Bill Amount (₹${effectiveBillAmount.toFixed(2)}) exceeds PO remaining balance (₹${(Math.round(totalBal * 100) / 100).toFixed(2)})` });
           }
         }
       }

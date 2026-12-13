@@ -634,7 +634,7 @@ export const mealRegisterTpEntries = mysqlTable("meal_register_tp_entries", {
 // Admin settings for access control
 export const adminSettings = mysqlTable("admin_settings", {
   id: int("id").autoincrement().primaryKey(),
-  adminPin: varchar("admin_pin", { length: 500 }).notNull().default("1234"),
+  adminPin: varchar("admin_pin", { length: 500 }).notNull(),
 });
 
 export const halfYearlyReturns = mysqlTable("half_yearly_returns", {
