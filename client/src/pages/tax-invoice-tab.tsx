@@ -14,6 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import logoPath from "@assets/logo1_1771660912341.png";
 import signaturePath from "@assets/DJ_Stamp_wahid_Sig_1785080823452.png";
 import { branchGstNo, type ClientBranch } from "@shared/client-offices";
+import { allocatePoAmount } from "@/lib/po-allocation";
 
 interface ClientOption { id: number; name: string; address?: string; gstNo?: string; branches?: ClientBranch[] | null; stateCode?: string; clientCode?: string }
 
@@ -141,6 +142,7 @@ function buildPrintHtml(inv: {
   invoiceNumber: string; invoiceDate: string; poNumber: string; poDate: string; vendorCode: string;
   billToName: string; billToAddress: string; placeOfSupply: string; billToGstin: string;
   shipToName: string; shipToAddress: string; notes: string; items: TaxInvoiceItem[];
+  poAllocations: { poNumber: string; poDate: string; poAmount: number; previouslyUsed: number; allocated: number; balance: number }[];
 }, logoSrc: string, autoPrint = true, signatureMode: "blank" | "stamp" | "dsc" = "blank", signatureSrc?: string): string {
   const totalTaxable = inv.items.reduce((s, it) => s + itemTotal(it), 0);
   const totalIgst = inv.items.reduce((s, it) => s + itemIgst(it), 0);
@@ -189,6 +191,15 @@ function buildPrintHtml(inv: {
     </tr>`).join("");
 
   const head = "#cce6f4";
+  const poAllocationRows = inv.poAllocations.map(allocation => `
+    <tr>
+      <td class="b" style="padding:4px;">${esc(allocation.poNumber)}</td>
+      <td class="b" style="text-align:center;padding:4px;">${esc(allocation.poDate)}</td>
+      <td class="b" style="text-align:right;padding:4px;">${fmt(allocation.poAmount)}</td>
+      <td class="b" style="text-align:right;padding:4px;">${fmt(allocation.previouslyUsed)}</td>
+      <td class="b" style="text-align:right;padding:4px;font-weight:700;">${fmt(allocation.allocated)}</td>
+      <td class="b" style="text-align:right;padding:4px;">${fmt(allocation.balance)}</td>
+    </tr>`).join("");
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Tax Invoice ${esc(inv.invoiceNumber)}</title>
   <style>
     @page { size: A4; margin: 10mm; }
@@ -241,6 +252,16 @@ function buildPrintHtml(inv: {
       </td>
     </tr>
   </table>
+  ${poAllocationRows ? `<table class="b" style="border-top:none;">
+    <thead><tr style="background:${head};">
+      <th class="b" style="padding:4px;">PO Number</th>
+      <th class="b" style="padding:4px;">PO Date</th>
+      <th class="b" style="padding:4px;">PO Amount</th>
+      <th class="b" style="padding:4px;">Used Before</th>
+      <th class="b" style="padding:4px;">This Invoice (Taxable)</th>
+      <th class="b" style="padding:4px;">Balance After</th>
+    </tr></thead><tbody>${poAllocationRows}</tbody>
+  </table>` : ""}
   <table class="b" style="border-top:none;">
     <tr>
       <td class="b" style="width:50%;vertical-align:top;padding:5px;">
@@ -376,6 +397,7 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
   const { data: invoices = [], isLoading } = useQuery<TaxInvoice[]>({ queryKey: ["/api/tax-invoices"] });
   const { data: allMasterItems = [] } = useQuery<ItemMasterOption[]>({ queryKey: ["/api/item-master"] });
   const { data: purchaseOrders = [] } = useQuery<{ id: number; poNumber: string; poDate: string; poAmount: string; clientName: string; closed?: boolean; closeRemarks?: string | null }[]>({ queryKey: ["/api/purchase-orders"] });
+  const { data: salesInvoices = [] } = useQuery<{ id: number; billNumber: string; billAmount: string; poId: number | null; poIds?: string | null }[]>({ queryKey: ["/api/sales-invoices"] });
   const masterItems = allMasterItems.filter(mi => mi.itemType === "sales" || mi.itemType === "both");
 
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -787,9 +809,35 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
     }
   }
 
+  function getPoAllocations(poNumbers: string, amount: number, excludedInvoiceNumbers: string[] = []) {
+    const selectedPOs = splitList(poNumbers)
+      .map(number => purchaseOrders.find(po => po.poNumber === number))
+      .filter((po): po is NonNullable<typeof po> => !!po);
+    const currentInvoiceId = salesInvoices.find(invoice => excludedInvoiceNumbers.includes(invoice.billNumber))?.id;
+    const usedByPo = new Map<number, number>();
+    for (const invoice of salesInvoices) {
+      if (currentInvoiceId !== undefined && invoice.id >= currentInvoiceId) continue;
+      const ids = invoice.poIds
+        ? invoice.poIds.split(",").map(value => Number(value.trim())).filter(id => Number.isInteger(id) && id > 0)
+        : invoice.poId != null ? [invoice.poId] : [];
+      for (const id of ids) {
+        usedByPo.set(id, (usedByPo.get(id) || 0) + (Number(invoice.billAmount) || 0));
+      }
+    }
+    return allocatePoAmount(amount, selectedPOs, usedByPo).map(({ po, previouslyUsed, allocated, balance }) => ({
+      poNumber: po.poNumber,
+      poDate: toDisplayDate(po.poDate),
+      poAmount: Number(po.poAmount) || 0,
+      previouslyUsed,
+      allocated,
+      balance,
+    }));
+  }
+
   function invoiceHtml(inv: TaxInvoice, autoPrint = true, signatureMode: "blank" | "stamp" | "dsc" = "blank") {
     const logoSrc = new URL(logoPath, window.location.origin).href;
     const signatureSrc = signatureMode === "stamp" ? new URL(signaturePath, window.location.origin).href : undefined;
+    const taxableTotal = inv.items.reduce((sum, item) => sum + itemTotal(item), 0);
     return buildPrintHtml({
       invoiceNumber: inv.invoiceNumber,
       invoiceDate: inv.invoiceDate,
@@ -804,6 +852,7 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
       shipToAddress: inv.shipToAddress || "",
       notes: inv.notes || "",
       items: inv.items,
+      poAllocations: getPoAllocations(inv.poNumber || "", taxableTotal, [inv.invoiceNumber]),
     }, logoSrc, autoPrint, signatureMode, signatureSrc);
   }
 
@@ -844,6 +893,8 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
   });
 
   const formGrand = items.reduce((s, it) => s + itemAmount(it), 0);
+  const formTaxableTotal = items.reduce((sum, item) => sum + itemTotal(item), 0);
+  const formPoAllocations = getPoAllocations(poNumber, formTaxableTotal, [editing?.invoiceNumber || "", invoiceNumber]);
 
   return (
     <div className="mt-4">
@@ -969,6 +1020,8 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
           <p className="text-xs text-muted-foreground">{filteredInvoices.length} of {invoices.length} invoices</p>
           {filteredInvoices.map(inv => {
             const grand = inv.items.reduce((s, it) => s + itemAmount(it), 0);
+            const taxable = inv.items.reduce((s, it) => s + itemTotal(it), 0);
+            const poAllocations = getPoAllocations(inv.poNumber || "", taxable, [inv.invoiceNumber]);
             return (
               <Card key={inv.id} className="border-0 shadow-md" data-testid={`card-tax-invoice-${inv.id}`}>
                 <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center gap-3">
@@ -979,6 +1032,11 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
                     </div>
                     <div className="text-sm text-muted-foreground truncate">{inv.billToName}</div>
                     <div className="text-sm font-semibold text-violet-600 dark:text-violet-400">₹{fmt(grand)}</div>
+                    {poAllocations.length > 0 && (
+                      <div className="text-xs text-cyan-700 dark:text-cyan-300">
+                        PO applied: {poAllocations.map(a => `${a.poNumber} ₹${fmt(a.allocated)}`).join(" · ")}
+                      </div>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     <Button size="sm" variant="outline" onClick={() => setPreviewInv(inv)} data-testid={`button-view-tax-invoice-${inv.id}`}>
@@ -1061,6 +1119,30 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
                 <Input value={poDate} onChange={e => setPoDate(e.target.value)} placeholder="DD-MM-YYYY" data-testid="input-tax-po-date" />
               </div>
             </div>
+            {formPoAllocations.length > 0 && (
+              <div className="overflow-x-auto rounded-md border">
+                <table className="w-full text-xs">
+                  <thead className="bg-cyan-50 dark:bg-cyan-950/30">
+                    <tr>
+                      <th className="px-2 py-1.5 text-left">PO No.</th>
+                      <th className="px-2 py-1.5 text-right">Used Before</th>
+                      <th className="px-2 py-1.5 text-right">This Invoice (Taxable)</th>
+                      <th className="px-2 py-1.5 text-right">Balance After</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {formPoAllocations.map(allocation => (
+                      <tr key={allocation.poNumber} className="border-t">
+                        <td className="px-2 py-1.5 font-medium">{allocation.poNumber}</td>
+                        <td className="px-2 py-1.5 text-right font-mono">₹{fmt(allocation.previouslyUsed)}</td>
+                        <td className="px-2 py-1.5 text-right font-mono font-semibold">₹{fmt(allocation.allocated)}</td>
+                        <td className="px-2 py-1.5 text-right font-mono">₹{fmt(allocation.balance)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2 border rounded-md p-3">

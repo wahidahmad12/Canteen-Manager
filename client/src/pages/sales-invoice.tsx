@@ -30,6 +30,7 @@ import { TaxInvoiceTab } from "./tax-invoice-tab";
 import { branchGstNo, type ClientBranch } from "@shared/client-offices";
 import { OpenQuotationTab } from "@/components/open-quotation-tab";
 import { RateUpdateDialog } from "@/components/rate-update-dialog";
+import { allocatePoAmount } from "@/lib/po-allocation";
 
 interface PurchaseOrderType {
   id: number;
@@ -275,17 +276,11 @@ function InvoiceFormDialog({ invoice, onClose, clients, purchaseOrders, allInvoi
     }
   }
 
-  // Oldest-first allocation of billAmount across sortedSelectedPOs
-  let remainingBill = billAmount;
-  const poAllocationDetails: { po: typeof sortedSelectedPOs[0]; allocated: number; balance: number }[] = [];
-  for (const po of sortedSelectedPOs) {
-    const poAmt = Number(po.poAmount) || 0;
-    const used = poUsedMap.get(po.id) || 0;
-    const poBal = Math.max(Math.round((poAmt - used) * 100) / 100, 0);
-    const alloc = Math.round(Math.min(Math.max(remainingBill, 0), poBal) * 100) / 100;
-    poAllocationDetails.push({ po, allocated: alloc, balance: Math.round((poBal - alloc) * 100) / 100 });
-    remainingBill = Math.round((remainingBill - alloc) * 100) / 100;
-  }
+  const poAllocationDetails = allocatePoAmount(billAmount, sortedSelectedPOs, poUsedMap);
+  const remainingBill = Math.max(
+    Math.round((billAmount - poAllocationDetails.reduce((sum, allocation) => sum + allocation.allocated, 0)) * 100) / 100,
+    0,
+  );
 
   const poTotalAmount = sortedSelectedPOs.reduce((s, p) => s + Number(p.poAmount), 0);
   const poUsedAmount = sortedSelectedPOs.reduce((s, p) => s + (poUsedMap.get(p.id) || 0), 0);
@@ -567,6 +562,30 @@ function InvoiceFormDialog({ invoice, onClose, clients, purchaseOrders, allInvoi
                 <p className={`text-[10px] ${isBillExceedsPO ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`}>Balance</p>
                 <p className={`font-mono font-bold ${isBillExceedsPO ? 'text-red-800 dark:text-red-200' : 'text-green-800 dark:text-green-200'}`}>{fmtCurrency(poBalance)}</p>
               </div>
+            </div>
+          )}
+          {poAllocationDetails.length > 0 && (
+            <div className="overflow-x-auto rounded-md border border-cyan-200 dark:border-cyan-800">
+              <table className="w-full text-xs">
+                <thead className="bg-cyan-100/70 dark:bg-cyan-900/30 text-cyan-900 dark:text-cyan-100">
+                  <tr>
+                    <th className="px-2 py-1.5 text-left">PO No.</th>
+                    <th className="px-2 py-1.5 text-right">Used Before</th>
+                    <th className="px-2 py-1.5 text-right">This Bill</th>
+                    <th className="px-2 py-1.5 text-right">Balance After</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {poAllocationDetails.map(({ po, previouslyUsed, allocated, balance }) => (
+                    <tr key={po.id} className="border-t border-cyan-100 dark:border-cyan-900/50">
+                      <td className="px-2 py-1.5 font-medium">{po.poNumber}</td>
+                      <td className="px-2 py-1.5 text-right font-mono">{fmtCurrency(previouslyUsed)}</td>
+                      <td className="px-2 py-1.5 text-right font-mono font-semibold">{fmtCurrency(allocated)}</td>
+                      <td className="px-2 py-1.5 text-right font-mono">{fmtCurrency(balance)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
           {selectedPO && billAmount > poBalance && !bypassPO && (
@@ -1041,9 +1060,21 @@ export default function SalesInvoicePage() {
     pw.document.close();
   };
 
-  const getPoName = (inv: { poId?: number | null; poIds?: string | null }) => {
-    const names = invPoIds(inv).map(id => purchaseOrders.find(p => p.id === id)).filter(Boolean)
-      .map(p => `${p!.poNumber} (${fmtDate(p!.poDate)})`);
+  const getInvoicePoAllocations = (inv: SalesInvoice) => {
+    const linkedPOs = invPoIds(inv).map(id => purchaseOrders.find(p => p.id === id)).filter(Boolean) as PurchaseOrderType[];
+    const usedByPo = new Map<number, number>();
+    for (const previous of invoices) {
+      if (previous.id >= inv.id) continue;
+      for (const poId of invPoIds(previous)) {
+        usedByPo.set(poId, (usedByPo.get(poId) || 0) + (Number(previous.billAmount) || 0));
+      }
+    }
+    return allocatePoAmount(Number(inv.billAmount) || 0, linkedPOs, usedByPo);
+  };
+
+  const getPoName = (inv: SalesInvoice) => {
+    const names = getInvoicePoAllocations(inv)
+      .map(({ po, allocated }) => `${po.poNumber} (${fmtDate(po.poDate)}) — Applied: ${fmtCurrency(allocated)}`);
     return names.length ? names.join(", ") : null;
   };
 
@@ -1143,6 +1174,7 @@ export default function SalesInvoicePage() {
                               <th className="py-2 px-2 text-left font-semibold">Bill No</th>
                               <th className="py-2 px-2 text-center font-semibold">Date</th>
                               <th className="py-2 px-2 text-right font-semibold">Bill Amt</th>
+                              <th className="py-2 px-2 text-right font-semibold">PO Applied</th>
                               <th className="py-2 px-2 text-right font-semibold">GST</th>
                               <th className="py-2 px-2 text-right font-semibold">Total</th>
                               <th className="py-2 px-2 text-center font-semibold">Status</th>
@@ -1159,6 +1191,7 @@ export default function SalesInvoicePage() {
                                   <td className="py-1.5 px-2 font-mono font-medium text-slate-700 dark:text-slate-200">{inv.billNumber}</td>
                                   <td className="py-1.5 px-2 text-center text-muted-foreground">{fmtDate(inv.billDate)}</td>
                                   <td className="py-1.5 px-2 text-right font-mono">{fmtCurrency(inv.billAmount)}</td>
+                                  <td className="py-1.5 px-2 text-right font-mono font-semibold">{fmtCurrency(getInvoicePoAllocations(inv).find(a => a.po.id === viewingPo.id)?.allocated ?? 0)}</td>
                                   <td className="py-1.5 px-2 text-right font-mono text-slate-500">{fmtCurrency(inv.gstAmount)}</td>
                                   <td className="py-1.5 px-2 text-right font-mono font-semibold">{fmtCurrency(inv.totalBillAmount)}</td>
                                   <td className="py-1.5 px-2 text-center">
@@ -1177,6 +1210,7 @@ export default function SalesInvoicePage() {
                             <tr className="border-t-2 border-violet-200 dark:border-violet-700">
                               <td colSpan={3} className="py-2 px-2 text-right font-bold text-violet-700 dark:text-violet-300">Total</td>
                               <td className="py-2 px-2 text-right font-mono font-bold">{fmtCurrency(totalBill)}</td>
+                              <td className="py-2 px-2 text-right font-mono font-bold">{fmtCurrency(linked.reduce((sum, inv) => sum + (getInvoicePoAllocations(inv).find(a => a.po.id === viewingPo.id)?.allocated ?? 0), 0))}</td>
                               <td className="py-2 px-2 text-right font-mono font-bold text-slate-500">{fmtCurrency(linked.reduce((s,i) => s+Number(i.gstAmount), 0))}</td>
                               <td className="py-2 px-2 text-right font-mono font-bold">{fmtCurrency(linked.reduce((s,i) => s+Number(i.totalBillAmount), 0))}</td>
                               <td />
@@ -1500,20 +1534,21 @@ export default function SalesInvoicePage() {
                   </div>
                   <table>
                     <thead><tr>
-                      <th>Sl No</th>${isSingleClient ? "" : "<th>Client Name</th>"}<th>PO No</th><th>PO Date</th>
+                      <th>Sl No</th>${isSingleClient ? "" : "<th>Client Name</th>"}
+                      <th>PO No / Amount Applied</th><th>PO Date</th>
                       <th>Bill No</th><th>Bill Date</th>
                       <th>Bill Amount</th>
                       ${mode !== "tds" ? "<th>GST Amount</th><th>Total Bill</th>" : ""}
                       ${mode !== "gst" ? "<th>TDS</th><th>To Receive</th>" : ""}
                     </tr></thead>
                     <tbody>${printRows.map((inv, idx) => {
-                      const poList = invPoIds(inv).map(id => purchaseOrders.find(p => p.id === id)).filter(Boolean) as PurchaseOrderType[];
+                      const poAllocations = getInvoicePoAllocations(inv);
                       const toRec = Number(inv.totalBillAmount) - Number(inv.tdsAmount);
                       return `<tr>
                         <td class="center">${idx + 1}</td>
                         ${isSingleClient ? "" : `<td>${inv.clientName}</td>`}
-                        <td>${poList.length ? poList.map(p => p.poNumber).join("<br>") : "-"}</td>
-                        <td class="center">${poList.length ? poList.map(p => fmtDate(p.poDate)).join("<br>") : "-"}</td>
+                        <td>${poAllocations.length ? poAllocations.map(a => `${a.po.poNumber} — ${fmtCurrency(a.allocated)}`).join("<br>") : "-"}</td>
+                        <td class="center">${poAllocations.length ? poAllocations.map(a => fmtDate(a.po.poDate)).join("<br>") : "-"}</td>
                         <td>${inv.billNumber}</td>
                         <td class="center">${fmtDate(inv.billDate)}</td>
                         <td class="right">${Number(inv.billAmount).toLocaleString("en-IN", {minimumFractionDigits:2})}</td>
