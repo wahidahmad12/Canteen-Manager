@@ -30,7 +30,7 @@ import { TaxInvoiceTab } from "./tax-invoice-tab";
 import { branchGstNo, type ClientBranch } from "@shared/client-offices";
 import { OpenQuotationTab } from "@/components/open-quotation-tab";
 import { RateUpdateDialog } from "@/components/rate-update-dialog";
-import { allocatePoAmount } from "@/lib/po-allocation";
+import { allocatePoAmount, calculatePoAllocations, getSalesInvoicePoIds } from "@shared/po-allocation";
 
 interface PurchaseOrderType {
   id: number;
@@ -71,9 +71,7 @@ interface SalesInvoice {
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 
 function invPoIds(inv: { poId?: number | null; poIds?: string | null }): number[] {
-  const ids = (inv.poIds || "").split(",").map(s => Number(s.trim())).filter(n => Number.isInteger(n) && n > 0);
-  if (ids.length > 0) return ids;
-  return inv.poId ? [inv.poId] : [];
+  return getSalesInvoicePoIds(inv);
 }
 
 function fmtDate(d: string | null | undefined) {
@@ -240,15 +238,15 @@ function InvoiceFormDialog({ invoice, onClose, clients, purchaseOrders, allInvoi
   const tdsAmount = Math.round(billAmount * tdsPercent / 100 * 100) / 100;
 
   const linkedPoIds = invoice ? invPoIds(invoice) : [];
+  const priorInvoices = allInvoices.filter(inv => inv.id !== invoice?.id);
+  const { usedByPo: poUsedMap } = calculatePoAllocations(priorInvoices, purchaseOrders);
   const clientPOs = purchaseOrders.filter(po => {
     if (po.clientName !== clientName) return false;
     // Always keep the currently linked PO (so edit mode doesn't lose its selection)
     if (linkedPoIds.includes(po.id)) return true;
     if (po.closed) return false;
     // Exclude POs that are fully consumed (balance ≤ 0)
-    const used = allInvoices
-      .filter(inv => invPoIds(inv).includes(po.id) && inv.id !== invoice?.id)
-      .reduce((sum, inv) => sum + Number(inv.billAmount), 0);
+    const used = poUsedMap.get(po.id) || 0;
     const balance = Math.round((Number(po.poAmount) - used) * 100) / 100;
     return balance > 0;
   }).sort((a, b) => new Date(b.poDate).getTime() - new Date(a.poDate).getTime());
@@ -264,17 +262,6 @@ function InvoiceFormDialog({ invoice, onClose, clients, purchaseOrders, allInvoi
     return ta - tb;
   });
   const selectedPO = sortedSelectedPOs.length > 0 ? sortedSelectedPOs[0] : null;
-
-  // Calculate per-PO used amounts and remaining balances across allInvoices (excluding current editing invoice)
-  const poUsedMap = new Map<number, number>();
-  for (const inv of allInvoices) {
-    if (invoice && inv.id === invoice.id) continue;
-    const invIds = invPoIds(inv);
-    const amt = Number(inv.billAmount) || 0;
-    for (const id of invIds) {
-      poUsedMap.set(id, (poUsedMap.get(id) || 0) + amt);
-    }
-  }
 
   const poAllocationDetails = allocatePoAmount(billAmount, sortedSelectedPOs, poUsedMap);
   const remainingBill = Math.max(
@@ -524,9 +511,7 @@ function InvoiceFormDialog({ invoice, onClose, clients, purchaseOrders, allInvoi
             <PopoverContent className="w-[420px] max-w-[90vw] p-2 max-h-72 overflow-y-auto" align="start">
               {clientPOs.length === 0 && <div className="p-2 text-sm text-muted-foreground">No POs available</div>}
               {clientPOs.map(po => {
-                const usedAmt = allInvoices
-                  .filter(inv => invPoIds(inv).includes(po.id) && inv.id !== invoice?.id)
-                  .reduce((sum, inv) => sum + Number(inv.billAmount), 0);
+                const usedAmt = poUsedMap.get(po.id) || 0;
                 const balAmt = Math.round((Number(po.poAmount) - usedAmt) * 100) / 100;
                 return (
                   <label key={po.id} className="flex items-start gap-2 p-1.5 text-sm cursor-pointer rounded hover:bg-muted" data-testid={`option-po-${po.id}`}>
@@ -982,13 +967,14 @@ export default function SalesInvoicePage() {
   const openEditPO = (po: PurchaseOrderType) => { setEditingPO(po); setPoDialogOpen(true); };
   const closePoDialog = () => { setPoDialogOpen(false); setEditingPO(null); };
 
+  const poUsage = calculatePoAllocations(invoices, purchaseOrders);
   const getPoBalance = (po: PurchaseOrderType) => {
-    const used = invoices.filter(inv => invPoIds(inv).includes(po.id)).reduce((sum, inv) => sum + Number(inv.billAmount), 0);
+    const used = poUsage.usedByPo.get(po.id) || 0;
     return Math.round((Number(po.poAmount) - used) * 100) / 100;
   };
 
   const getPoUsed = (po: PurchaseOrderType) => {
-    return invoices.filter(inv => invPoIds(inv).includes(po.id)).reduce((sum, inv) => sum + Number(inv.billAmount), 0);
+    return poUsage.usedByPo.get(po.id) || 0;
   };
 
   const getPoLinkedCount = (po: PurchaseOrderType) => {
@@ -1061,15 +1047,7 @@ export default function SalesInvoicePage() {
   };
 
   const getInvoicePoAllocations = (inv: SalesInvoice) => {
-    const linkedPOs = invPoIds(inv).map(id => purchaseOrders.find(p => p.id === id)).filter(Boolean) as PurchaseOrderType[];
-    const usedByPo = new Map<number, number>();
-    for (const previous of invoices) {
-      if (previous.id >= inv.id) continue;
-      for (const poId of invPoIds(previous)) {
-        usedByPo.set(poId, (usedByPo.get(poId) || 0) + (Number(previous.billAmount) || 0));
-      }
-    }
-    return allocatePoAmount(Number(inv.billAmount) || 0, linkedPOs, usedByPo);
+    return poUsage.allocationsByInvoice.get(inv.id) || [];
   };
 
   const getPoName = (inv: SalesInvoice) => {
@@ -1145,14 +1123,15 @@ export default function SalesInvoicePage() {
                 const linked = invoices.filter(inv => invPoIds(inv).includes(viewingPo.id));
                 const totalBill = linked.reduce((s, i) => s + Number(i.billAmount), 0);
                 const totalReceived = linked.reduce((s, i) => s + Number(i.paymentReceivedAmount), 0);
-                const balance = Number(viewingPo.poAmount) - totalBill;
+                const totalApplied = poUsage.usedByPo.get(viewingPo.id) || 0;
+                const balance = Number(viewingPo.poAmount) - totalApplied;
                 return (
                   <div className="flex flex-col gap-3 overflow-hidden">
                     {/* Summary strip */}
                     <div className="grid grid-cols-4 gap-2">
                       {[
                         { label: "Invoices", value: String(linked.length), cls: "bg-violet-50 dark:bg-violet-950/20 text-violet-700 dark:text-violet-300" },
-                        { label: "Total Billed", value: fmtCurrency(totalBill), cls: "bg-amber-50 dark:bg-amber-950/20 text-amber-700 dark:text-amber-300" },
+                        { label: "Applied to PO", value: fmtCurrency(totalApplied), cls: "bg-amber-50 dark:bg-amber-950/20 text-amber-700 dark:text-amber-300" },
                         { label: "Received", value: fmtCurrency(totalReceived), cls: "bg-green-50 dark:bg-green-950/20 text-green-700 dark:text-green-300" },
                         { label: "PO Balance", value: fmtCurrency(balance), cls: `${balance >= 0 ? "bg-cyan-50 dark:bg-cyan-950/20 text-cyan-700 dark:text-cyan-300" : "bg-red-50 dark:bg-red-950/20 text-red-700 dark:text-red-300"}` },
                       ].map(s => (
@@ -1191,7 +1170,7 @@ export default function SalesInvoicePage() {
                                   <td className="py-1.5 px-2 font-mono font-medium text-slate-700 dark:text-slate-200">{inv.billNumber}</td>
                                   <td className="py-1.5 px-2 text-center text-muted-foreground">{fmtDate(inv.billDate)}</td>
                                   <td className="py-1.5 px-2 text-right font-mono">{fmtCurrency(inv.billAmount)}</td>
-                                  <td className="py-1.5 px-2 text-right font-mono font-semibold">{fmtCurrency(getInvoicePoAllocations(inv).find(a => a.po.id === viewingPo.id)?.allocated ?? 0)}</td>
+                                  <td className="py-1.5 px-2 text-right font-mono font-semibold">{fmtCurrency(poUsage.allocationsByInvoice.get(inv.id)?.find(a => a.po.id === viewingPo.id)?.allocated ?? 0)}</td>
                                   <td className="py-1.5 px-2 text-right font-mono text-slate-500">{fmtCurrency(inv.gstAmount)}</td>
                                   <td className="py-1.5 px-2 text-right font-mono font-semibold">{fmtCurrency(inv.totalBillAmount)}</td>
                                   <td className="py-1.5 px-2 text-center">
@@ -1210,7 +1189,7 @@ export default function SalesInvoicePage() {
                             <tr className="border-t-2 border-violet-200 dark:border-violet-700">
                               <td colSpan={3} className="py-2 px-2 text-right font-bold text-violet-700 dark:text-violet-300">Total</td>
                               <td className="py-2 px-2 text-right font-mono font-bold">{fmtCurrency(totalBill)}</td>
-                              <td className="py-2 px-2 text-right font-mono font-bold">{fmtCurrency(linked.reduce((sum, inv) => sum + (getInvoicePoAllocations(inv).find(a => a.po.id === viewingPo.id)?.allocated ?? 0), 0))}</td>
+                              <td className="py-2 px-2 text-right font-mono font-bold">{fmtCurrency(totalApplied)}</td>
                               <td className="py-2 px-2 text-right font-mono font-bold text-slate-500">{fmtCurrency(linked.reduce((s,i) => s+Number(i.gstAmount), 0))}</td>
                               <td className="py-2 px-2 text-right font-mono font-bold">{fmtCurrency(linked.reduce((s,i) => s+Number(i.totalBillAmount), 0))}</td>
                               <td />

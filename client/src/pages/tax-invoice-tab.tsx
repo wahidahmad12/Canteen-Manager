@@ -14,7 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import logoPath from "@assets/logo1_1771660912341.png";
 import signaturePath from "@assets/DJ_Stamp_wahid_Sig_1785080823452.png";
 import { branchGstNo, type ClientBranch } from "@shared/client-offices";
-import { allocatePoAmount } from "@/lib/po-allocation";
+import { allocatePoAmount, calculatePoAllocations } from "@shared/po-allocation";
 
 interface ClientOption { id: number; name: string; address?: string; gstNo?: string; branches?: ClientBranch[] | null; stateCode?: string; clientCode?: string }
 
@@ -768,35 +768,24 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
         // Oldest-first allocation: consume the invoice amount from the oldest PO first,
         // then carry the remainder to the next (newer) PO.
         const sortedPos = [...matchedPos].sort((a, b) => new Date(a.poDate).getTime() - new Date(b.poDate).getTime());
-        const perPoUsed = new Map<number, number>(sortedPos.map(p => [p.id, 0]));
+        let priorInvoices = salesInvoices.filter(s => !editing || s.billNumber !== editing.invoiceNumber);
         try {
           const res = await fetch("/api/sales-invoices", { credentials: "include" });
           if (res.ok) {
-            const salesList: { id: number; billNumber: string; billAmount: string; poId: number | null; poIds?: string | null }[] = await res.json();
-            for (const s of salesList) {
-              if (editing && s.billNumber === editing.invoiceNumber) continue;
-              const ids = s.poIds ? s.poIds.split(",").map(Number) : (s.poId != null ? [s.poId] : []);
-              for (const id of ids) {
-                if (perPoUsed.has(id)) perPoUsed.set(id, (perPoUsed.get(id) || 0) + (Number(s.billAmount) || 0));
-              }
-            }
+            const salesList: typeof salesInvoices = await res.json();
+            priorInvoices = salesList.filter(s => !editing || s.billNumber !== editing.invoiceNumber);
           }
-        } catch { /* if fetch fails, fall back to combined check */ }
+        } catch { /* if fetch fails, validate against the cached invoice list */ }
         const fmtInr = (v: number) => `₹${v.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+        const { usedByPo: perPoUsed } = calculatePoAllocations(priorInvoices, purchaseOrders);
         // Allocate taxableTotal across POs oldest-first and verify each PO has enough balance.
-        let remaining = taxableTotal;
-        const allocation: { po: typeof sortedPos[number]; amount: number; balance: number }[] = [];
-        for (const p of sortedPos) {
-          const poBal = Math.round(((Number(p.poAmount) || 0) - (perPoUsed.get(p.id) || 0)) * 100) / 100;
-          const alloc = Math.round(Math.min(remaining, poBal) * 100) / 100;
-          allocation.push({ po: p, amount: alloc, balance: Math.round((poBal - alloc) * 100) / 100 });
-          remaining = Math.round((remaining - alloc) * 100) / 100;
-        }
+        const allocation = allocatePoAmount(taxableTotal, sortedPos, perPoUsed);
+        const remaining = Math.max(Math.round((taxableTotal - allocation.reduce((sum, row) => sum + row.allocated, 0)) * 100) / 100, 0);
         if (remaining > 0.005) {
-          const totalBal = sortedPos.reduce((s, p) => s + ((Number(p.poAmount) || 0) - (perPoUsed.get(p.id) || 0)), 0);
+          const totalBal = sortedPos.reduce((s, p) => s + Math.max((Number(p.poAmount) || 0) - (perPoUsed.get(p.id) || 0), 0), 0);
           toast({
             title: "Exceeds Total PO amount",
-            description: `Oldest-first allocation: ${allocation.map(a => `${a.po.poNumber} ₹${a.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`).join(" → ")}. Total PO balance left: ${fmtInr(Math.max(totalBal, 0))}. This invoice (without GST): ${fmtInr(taxableTotal)}. Invoice not saved.`,
+            description: `Oldest-first allocation: ${allocation.map(a => `${a.po.poNumber} ₹${a.allocated.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`).join(" → ")}. Total PO balance left: ${fmtInr(totalBal)}. This invoice (without GST): ${fmtInr(taxableTotal)}. Invoice not saved.`,
             variant: "destructive",
           });
           return;
@@ -814,16 +803,10 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
       .map(number => purchaseOrders.find(po => po.poNumber === number))
       .filter((po): po is NonNullable<typeof po> => !!po);
     const currentInvoiceId = salesInvoices.find(invoice => excludedInvoiceNumbers.includes(invoice.billNumber))?.id;
-    const usedByPo = new Map<number, number>();
-    for (const invoice of salesInvoices) {
-      if (currentInvoiceId !== undefined && invoice.id >= currentInvoiceId) continue;
-      const ids = invoice.poIds
-        ? invoice.poIds.split(",").map(value => Number(value.trim())).filter(id => Number.isInteger(id) && id > 0)
-        : invoice.poId != null ? [invoice.poId] : [];
-      for (const id of ids) {
-        usedByPo.set(id, (usedByPo.get(id) || 0) + (Number(invoice.billAmount) || 0));
-      }
-    }
+    const priorInvoices = currentInvoiceId === undefined
+      ? salesInvoices
+      : salesInvoices.filter(invoice => invoice.id < currentInvoiceId);
+    const { usedByPo } = calculatePoAllocations(priorInvoices, purchaseOrders);
     return allocatePoAmount(amount, selectedPOs, usedByPo).map(({ po, previouslyUsed, allocated, balance }) => ({
       poNumber: po.poNumber,
       poDate: toDisplayDate(po.poDate),
