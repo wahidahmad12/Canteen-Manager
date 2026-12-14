@@ -1,6 +1,6 @@
 type ClientFormPrintField = { label: string; rate: number; totalAmount: number };
 type ClientFormPrintRow = { date: string; day: string; quantities: (string | number)[]; dayTotal: number };
-type ClientFormPrintKind = "coupon" | "midnight" | "admin";
+type ClientFormPrintKind = "coupon" | "midnight" | "admin" | "milk";
 
 function escapeHtml(value: string | number): string {
   return String(value)
@@ -21,15 +21,16 @@ export function clientFormPrintKind(clientName: string, formName: string): Clien
   if (/^(employee|contractor) coupon$/.test(name)) return "coupon";
   if (name === "midnight coffee, o.t. milk & o.t. snacks") return "midnight";
   if (/^admin lunch & (brackfast|breakfast)$/.test(name)) return "admin";
+  if (name === "milk & card packets") return "milk";
   return null;
 }
 
 export function clientFormPrintHtml(title: string, fields: ClientFormPrintField[], rows: ClientFormPrintRow[], grandTotal: number, kind: ClientFormPrintKind): string {
   const hasDayTotal = kind !== "coupon";
-  const serialWidth = kind === "admin" ? 10 : 5;
-  const dateWidth = hasDayTotal ? 18 : 13;
-  const dayWidth = kind === "admin" ? 12 : hasDayTotal ? 11 : 9;
-  const dayTotalWidth = kind === "admin" ? 15 : hasDayTotal ? 24 : 0;
+  const serialWidth = kind === "admin" || kind === "milk" ? 10 : 5;
+  const dateWidth = kind === "milk" ? 19 : hasDayTotal ? 18 : 13;
+  const dayWidth = kind === "milk" ? 13 : kind === "admin" ? 12 : hasDayTotal ? 11 : 9;
+  const dayTotalWidth = kind === "milk" ? 18 : kind === "admin" ? 15 : hasDayTotal ? 24 : 0;
   const fieldWidth = (100 - serialWidth - dateWidth - dayWidth - dayTotalWidth) / fields.length;
   const fieldHeaders = fields.map(field => `<th>${escapeHtml(field.label)}<div class="rate">₹ ${escapeHtml(formatAmount(field.rate) || "0")}</div></th>`).join("");
   const bodyRows = rows.map((row, index) =>
@@ -54,8 +55,8 @@ export function clientFormPrintHtml(title: string, fields: ClientFormPrintField[
   .date { white-space: nowrap; }
   .total-label { text-align: right; }
   .grand-label, .grand-value { background: #20477a; color: #fff; }
-  .grand-label { text-align: right; }
-  .signature { width: 37%; margin: 18mm 0 0 auto; border-top: 1px solid #000; text-align: center; font-size: 7pt; font-weight: 700; break-inside: avoid; page-break-inside: avoid; }
+  .grand-label { text-align: ${kind === "milk" ? "left" : "right"}; }
+  .signature { width: ${kind === "milk" ? 59 : 37}%; margin: 18mm 0 0 auto; border-top: 1px solid #000; text-align: center; font-size: 7pt; font-weight: 700; break-inside: avoid; page-break-inside: avoid; }
   .signature div { padding: 1.5mm; }
   .signature div + div { border-top: 1px solid #000; }
   @media print {
@@ -70,7 +71,7 @@ export function clientFormPrintHtml(title: string, fields: ClientFormPrintField[
   <thead><tr><th>Sl No</th><th>Date</th><th>Day</th>${fieldHeaders}${hasDayTotal ? '<th class="day-total">Day Total ₹</th>' : ""}</tr></thead>
   <tbody>${bodyRows}</tbody>
   <tfoot><tr><td colspan="3" class="total-label">Total Amount</td>${totalCells}${hasDayTotal ? `<td>${escapeHtml(formatAmount(grandTotal))}</td>` : ""}</tr>
-  <tr><td colspan="${fields.length + 1 + (kind === "midnight" ? 1 : 0)}"></td><td class="grand-label"${kind === "admin" ? ' colspan="2"' : ""}>Grand Total</td><td class="grand-value">${escapeHtml(formatAmount(grandTotal))}</td></tr></tfoot>
+  <tr>${kind === "milk" ? "<td></td>".repeat(fields.length + 2) : `<td colspan="${fields.length + 1 + (kind === "midnight" ? 1 : 0)}"></td>`}<td class="grand-label"${kind === "admin" ? ' colspan="2"' : ""}>Grand Total</td><td class="grand-value">${escapeHtml(formatAmount(grandTotal))}</td></tr></tfoot>
 </table>
 <footer class="signature"><div>Authorised Signature for</div><div>DJ Hospitality &amp; Facility Management Private Limited</div></footer>
 </body></html>`;

@@ -71,3 +71,25 @@ test("prints the 3B admin lunch and breakfast form with daily and monthly totals
   assert.match(html, /<td colspan="4"><\/td><td class="grand-label" colspan="2">Grand Total<\/td><td class="grand-value">135<\/td>/);
   assert.match(html, /Authorised Signature for/);
 });
+
+test("prints 3B milk and card packets with actual quantities and amounts", () => {
+  const name = "Milk & Card Packets";
+  assert.equal(clientFormPrintKind("3B Advanced composites Private Limited", "  Milk & Card   Packets "), "milk");
+  assert.equal(clientFormPrintKind("Another Client", name), null);
+  const html = clientFormPrintHtml(name, [
+    { label: "Milk (In Ltr.)", rate: 62, totalAmount: 124 },
+    { label: "Card (In Kg.)", rate: 84, totalAmount: 252 },
+  ], [
+    { date: "01-11-2026", day: "Sun", quantities: [2, 1], dayTotal: 208 },
+    { date: "02-11-2026", day: "Mon", quantities: ["", 2], dayTotal: 168 },
+    { date: "03-11-2026", day: "Tue", quantities: ["", ""], dayTotal: 0 },
+  ], 376, "milk");
+  assert.match(html, /Milk \(In Ltr\.\)<div class="rate">₹ 62<\/div>/);
+  assert.match(html, /Card \(In Kg\.\)<div class="rate">₹ 84<\/div>/);
+  assert.match(html, /<th class="day-total">Day Total ₹<\/th>/);
+  assert.match(html, /<tr><td>1<\/td><td class="date">01-11-2026<\/td><td>Sun<\/td><td>2<\/td><td>1<\/td><td>208<\/td><\/tr>/);
+  assert.match(html, /<tr><td>2<\/td><td class="date">02-11-2026<\/td><td>Mon<\/td><td><\/td><td>2<\/td><td>168<\/td><\/tr>/);
+  assert.match(html, /<td colspan="3" class="total-label">Total Amount<\/td><td>124<\/td><td>252<\/td><td>376<\/td>/);
+  assert.match(html, /<tr>(?:<td><\/td>){4}<td class="grand-label">Grand Total<\/td><td class="grand-value">376<\/td><\/tr>/);
+  assert.match(html, /Authorised Signature for/);
+});
