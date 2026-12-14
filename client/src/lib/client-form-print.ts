@@ -1,5 +1,6 @@
 type ClientFormPrintField = { label: string; rate: number; totalAmount: number };
 type ClientFormPrintRow = { date: string; day: string; quantities: (string | number)[]; dayTotal: number };
+type ClientFormPrintKind = "coupon" | "midnight" | "admin";
 
 function escapeHtml(value: string | number): string {
   return String(value)
@@ -14,16 +15,22 @@ function formatAmount(value: number): string {
   return value ? value.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "";
 }
 
-export function clientFormPrintKind(clientName: string, formName: string): "coupon" | "midnight" | null {
+export function clientFormPrintKind(clientName: string, formName: string): ClientFormPrintKind | null {
   if (!/3b\s+advanced\s+composites/i.test(clientName)) return null;
   const name = formName.trim().replace(/\s+/g, " ").toLowerCase();
   if (/^(employee|contractor) coupon$/.test(name)) return "coupon";
   if (name === "midnight coffee, o.t. milk & o.t. snacks") return "midnight";
+  if (/^admin lunch & (brackfast|breakfast)$/.test(name)) return "admin";
   return null;
 }
 
-export function clientFormPrintHtml(title: string, fields: ClientFormPrintField[], rows: ClientFormPrintRow[], grandTotal: number, kind: "coupon" | "midnight"): string {
-  const hasDayTotal = kind === "midnight";
+export function clientFormPrintHtml(title: string, fields: ClientFormPrintField[], rows: ClientFormPrintRow[], grandTotal: number, kind: ClientFormPrintKind): string {
+  const hasDayTotal = kind !== "coupon";
+  const serialWidth = kind === "admin" ? 10 : 5;
+  const dateWidth = hasDayTotal ? 18 : 13;
+  const dayWidth = kind === "admin" ? 12 : hasDayTotal ? 11 : 9;
+  const dayTotalWidth = kind === "admin" ? 15 : hasDayTotal ? 24 : 0;
+  const fieldWidth = (100 - serialWidth - dateWidth - dayWidth - dayTotalWidth) / fields.length;
   const fieldHeaders = fields.map(field => `<th>${escapeHtml(field.label)}<div class="rate">₹ ${escapeHtml(formatAmount(field.rate) || "0")}</div></th>`).join("");
   const bodyRows = rows.map((row, index) =>
     `<tr><td>${index + 1}</td><td class="date">${escapeHtml(row.date)}</td><td>${escapeHtml(row.day)}</td>${row.quantities.map(value => `<td>${escapeHtml(value)}</td>`).join("")}${hasDayTotal ? `<td>${escapeHtml(formatAmount(row.dayTotal))}</td>` : ""}</tr>`
@@ -59,11 +66,11 @@ export function clientFormPrintHtml(title: string, fields: ClientFormPrintField[
 </style></head><body>
 <header class="report-header"><div class="company">DJ Hospitality &amp; Facility Management Private Limited</div>
   <div class="report-type">Client Meal Ledger</div><h1>${escapeHtml(title)}</h1></header>
-<table><colgroup><col style="width:5%"><col style="width:${hasDayTotal ? 18 : 13}%"><col style="width:${hasDayTotal ? 11 : 9}%">${fields.map(() => `<col style="width:${(hasDayTotal ? 42 : 73) / fields.length}%">`).join("")}${hasDayTotal ? '<col style="width:24%">' : ""}</colgroup>
+<table><colgroup><col style="width:${serialWidth}%"><col style="width:${dateWidth}%"><col style="width:${dayWidth}%">${fields.map(() => `<col style="width:${fieldWidth}%">`).join("")}${hasDayTotal ? `<col style="width:${dayTotalWidth}%">` : ""}</colgroup>
   <thead><tr><th>Sl No</th><th>Date</th><th>Day</th>${fieldHeaders}${hasDayTotal ? '<th class="day-total">Day Total ₹</th>' : ""}</tr></thead>
   <tbody>${bodyRows}</tbody>
   <tfoot><tr><td colspan="3" class="total-label">Total Amount</td>${totalCells}${hasDayTotal ? `<td>${escapeHtml(formatAmount(grandTotal))}</td>` : ""}</tr>
-  <tr><td colspan="${fields.length + 1 + (hasDayTotal ? 1 : 0)}"></td><td class="grand-label">Grand Total</td><td class="grand-value">${escapeHtml(formatAmount(grandTotal))}</td></tr></tfoot>
+  <tr><td colspan="${fields.length + 1 + (kind === "midnight" ? 1 : 0)}"></td><td class="grand-label"${kind === "admin" ? ' colspan="2"' : ""}>Grand Total</td><td class="grand-value">${escapeHtml(formatAmount(grandTotal))}</td></tr></tfoot>
 </table>
 <footer class="signature"><div>Authorised Signature for</div><div>DJ Hospitality &amp; Facility Management Private Limited</div></footer>
 </body></html>`;
