@@ -888,6 +888,21 @@ function ClientRequisitionAmountTab({ clientId, clientName, month, year, canEdit
 
   const addRow = () => setRows(previous => [...previous, emptyRequisitionRow(previous.length + 1)]);
 
+  const insertRowAfter = (index: number) => {
+    setRows(previous => {
+      const next = [...previous];
+      next.splice(index + 1, 0, { ...emptyRequisitionRow(index + 2), _dirty: true });
+      return next.map((row, rowIndex) => {
+        const slNo = rowIndex + 1;
+        return {
+          ...row,
+          slNo,
+          _dirty: row._dirty || (Boolean(row.id) && row.slNo !== slNo),
+        };
+      });
+    });
+  };
+
   const deleteRow = async (index: number) => {
     const row = rows[index];
     if (row.id) {
@@ -1028,6 +1043,9 @@ function ClientRequisitionAmountTab({ clientId, clientName, month, year, canEdit
                 <td className="border border-slate-200 px-2 py-1 text-right font-medium">{fmt(row.total)}</td>
                 {canEdit && (
                   <td className="border border-slate-200 px-1 py-1 text-center">
+                    <Button size="icon" variant="ghost" className="h-8 w-8 text-blue-600" onClick={() => insertRowAfter(index)} aria-label={`Insert requisition row after ${index + 1}`} data-testid={`btn-insert-requisition-row-${index}`}>
+                      <Plus className="w-4 h-4" />
+                    </Button>
                     <Button size="icon" variant="ghost" className="h-8 w-8 text-red-600" onClick={() => deleteRow(index)} aria-label={`Delete requisition row ${index + 1}`}>
                       <Trash2 className="w-4 h-4" />
                     </Button>
