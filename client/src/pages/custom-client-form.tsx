@@ -7,7 +7,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Plus, Trash2, Save, Loader2, FileDown, Upload, ChevronLeft, ChevronRight, Printer } from "lucide-react";
 import { summarizeCouponForm, type CouponFormData } from "@shared/client-coupons";
 import { addCouponReportSheet, couponReportHtml, makeCouponReport } from "@/lib/coupon-report";
-import { couponFormPrintHtml, isCouponFormPrint } from "@/lib/coupon-form-print";
+import { clientFormPrintHtml, clientFormPrintKind } from "@/lib/client-form-print";
 import { appendRequisitionRow, confirmSavedRequisitionRows, emptyRequisitionRow, removeRequisitionRow, saveRequisitionRows, type RequisitionAmountRow } from "@/lib/requisition-rows";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -628,15 +628,16 @@ function ClientNamedForm({ clientId, clientName, forms, formId, formName, month,
               <Button variant="outline" onClick={exportMonth} data-testid="btn-custom-export"><FileDown className="w-4 h-4 mr-1" />Export Excel</Button>
               <Button variant="outline" onClick={() => {
                 const title = `${clientName} — ${formName} — ${MONTHS[month - 1]} ${year}`;
-                if (isCouponFormPrint(clientName, formName)) {
+                const printKind = clientFormPrintKind(clientName, formName);
+                if (printKind) {
                   const printWindow = window.open("", "_blank");
                   if (!printWindow) {
                     toast({ title: "Print window nahi khula", description: "Browser me pop-up allow karein.", variant: "destructive" });
                     return;
                   }
                   const printFields = fields.map(f => ({ label: f.label, rate: effectiveFieldRate(f), totalAmount: fieldAmt(f) }));
-                  const printRows = dates.map(d => ({ date: d.label, day: d.day, quantities: fields.map(f => qtys[keyOf(f.id, d.iso)] ?? "") }));
-                  printWindow.document.write(couponFormPrintHtml(title, printFields, printRows, grandAmt));
+                  const printRows = dates.map(d => ({ date: d.label, day: d.day, quantities: fields.map(f => qtys[keyOf(f.id, d.iso)] ?? ""), dayTotal: rowAmt(d.iso) }));
+                  printWindow.document.write(clientFormPrintHtml(title, printFields, printRows, grandAmt, printKind));
                   printWindow.document.close();
                   printWindow.focus();
                   window.setTimeout(() => {

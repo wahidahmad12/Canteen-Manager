@@ -1,5 +1,5 @@
-type CouponPrintField = { label: string; rate: number; totalAmount: number };
-type CouponPrintRow = { date: string; day: string; quantities: (string | number)[] };
+type ClientFormPrintField = { label: string; rate: number; totalAmount: number };
+type ClientFormPrintRow = { date: string; day: string; quantities: (string | number)[]; dayTotal: number };
 
 function escapeHtml(value: string | number): string {
   return String(value)
@@ -14,15 +14,19 @@ function formatAmount(value: number): string {
   return value ? value.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "";
 }
 
-export function isCouponFormPrint(clientName: string, formName: string): boolean {
-  return /3b\s+advanced\s+composites/i.test(clientName) &&
-    /^(employee|contractor) coupon$/.test(formName.trim().replace(/\s+/g, " ").toLowerCase());
+export function clientFormPrintKind(clientName: string, formName: string): "coupon" | "midnight" | null {
+  if (!/3b\s+advanced\s+composites/i.test(clientName)) return null;
+  const name = formName.trim().replace(/\s+/g, " ").toLowerCase();
+  if (/^(employee|contractor) coupon$/.test(name)) return "coupon";
+  if (name === "midnight coffee, o.t. milk & o.t. snacks") return "midnight";
+  return null;
 }
 
-export function couponFormPrintHtml(title: string, fields: CouponPrintField[], rows: CouponPrintRow[], grandTotal: number): string {
+export function clientFormPrintHtml(title: string, fields: ClientFormPrintField[], rows: ClientFormPrintRow[], grandTotal: number, kind: "coupon" | "midnight"): string {
+  const hasDayTotal = kind === "midnight";
   const fieldHeaders = fields.map(field => `<th>${escapeHtml(field.label)}<div class="rate">₹ ${escapeHtml(formatAmount(field.rate) || "0")}</div></th>`).join("");
   const bodyRows = rows.map((row, index) =>
-    `<tr><td>${index + 1}</td><td class="date">${escapeHtml(row.date)}</td><td>${escapeHtml(row.day)}</td>${row.quantities.map(value => `<td>${escapeHtml(value)}</td>`).join("")}</tr>`
+    `<tr><td>${index + 1}</td><td class="date">${escapeHtml(row.date)}</td><td>${escapeHtml(row.day)}</td>${row.quantities.map(value => `<td>${escapeHtml(value)}</td>`).join("")}${hasDayTotal ? `<td>${escapeHtml(formatAmount(row.dayTotal))}</td>` : ""}</tr>`
   ).join("");
   const totalCells = fields.map(field => `<td>${escapeHtml(formatAmount(field.totalAmount))}</td>`).join("");
 
@@ -38,6 +42,7 @@ export function couponFormPrintHtml(title: string, fields: CouponPrintField[], r
   th, td { border: 1px solid #000; text-align: center; padding: 0.8mm 0.5mm; overflow-wrap: anywhere; }
   th { background: #117469; color: #fff; font-size: 7pt; font-weight: 700; }
   th:nth-child(-n+3) { background: #1d385a; }
+  th.day-total { background: #195e70; }
   .rate { margin-top: 1mm; }
   .date { white-space: nowrap; }
   .total-label { text-align: right; }
@@ -54,11 +59,11 @@ export function couponFormPrintHtml(title: string, fields: CouponPrintField[], r
 </style></head><body>
 <header class="report-header"><div class="company">DJ Hospitality &amp; Facility Management Private Limited</div>
   <div class="report-type">Client Meal Ledger</div><h1>${escapeHtml(title)}</h1></header>
-<table><colgroup><col style="width:5%"><col style="width:13%"><col style="width:9%">${fields.map(() => `<col style="width:${73 / fields.length}%">`).join("")}</colgroup>
-  <thead><tr><th>Sl No</th><th>Date</th><th>Day</th>${fieldHeaders}</tr></thead>
+<table><colgroup><col style="width:5%"><col style="width:${hasDayTotal ? 18 : 13}%"><col style="width:${hasDayTotal ? 11 : 9}%">${fields.map(() => `<col style="width:${(hasDayTotal ? 42 : 73) / fields.length}%">`).join("")}${hasDayTotal ? '<col style="width:24%">' : ""}</colgroup>
+  <thead><tr><th>Sl No</th><th>Date</th><th>Day</th>${fieldHeaders}${hasDayTotal ? '<th class="day-total">Day Total ₹</th>' : ""}</tr></thead>
   <tbody>${bodyRows}</tbody>
-  <tfoot><tr><td colspan="3" class="total-label">Total Amount</td>${totalCells}</tr>
-  <tr><td colspan="${fields.length + 1}"></td><td class="grand-label">Grand Total</td><td class="grand-value">${escapeHtml(formatAmount(grandTotal))}</td></tr></tfoot>
+  <tfoot><tr><td colspan="3" class="total-label">Total Amount</td>${totalCells}${hasDayTotal ? `<td>${escapeHtml(formatAmount(grandTotal))}</td>` : ""}</tr>
+  <tr><td colspan="${fields.length + 1 + (hasDayTotal ? 1 : 0)}"></td><td class="grand-label">Grand Total</td><td class="grand-value">${escapeHtml(formatAmount(grandTotal))}</td></tr></tfoot>
 </table>
 <footer class="signature"><div>Authorised Signature for</div><div>DJ Hospitality &amp; Facility Management Private Limited</div></footer>
 </body></html>`;
