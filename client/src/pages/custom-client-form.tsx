@@ -8,6 +8,7 @@ import { Plus, Trash2, Save, Loader2, FileDown, Upload, ChevronLeft, ChevronRigh
 import { summarizeCouponForm, type CouponFormData } from "@shared/client-coupons";
 import { addCouponReportSheet, couponReportHtml, makeCouponReport } from "@/lib/coupon-report";
 import { appendRequisitionRow, confirmSavedRequisitionRows, emptyRequisitionRow, removeRequisitionRow, saveRequisitionRows, type RequisitionAmountRow } from "@/lib/requisition-rows";
+import { requisitionPrintHtml } from "@/lib/requisition-print";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const PRESETS = ["Breakfast", "Lunch", "Evening Snack", "Dinner", "Tea"];
@@ -47,16 +48,13 @@ async function downloadXlsx(fileName: string, sheetName: string, header: string[
   a.click();
 }
 
-function printTable(title: string, table: HTMLTableElement | null, reportType = "Client Meal Ledger"): boolean {
+function printTable(title: string, table: HTMLTableElement | null): boolean {
   if (!table) return false;
   const printWindow = window.open("", "_blank");
   if (!printWindow) return false;
   const escapedTitle = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const escapedReportType = reportType.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const printableTable = table.cloneNode(true) as HTMLTableElement;
-  const isRequisitionAmount = reportType === "Requisition Amount";
-  printableTable.style.cssText = `width:100%;border-collapse:collapse;table-layout:${isRequisitionAmount ? "fixed" : "auto"};border:1px solid #94a3b8`;
-  if (isRequisitionAmount) printableTable.classList.add("requisition-amount-print");
+  printableTable.style.cssText = "width:100%;border-collapse:collapse;table-layout:auto;border:1px solid #94a3b8";
   Array.from(printableTable.querySelectorAll("input")).forEach(input => {
     const value = input.value;
     input.replaceWith(document.createTextNode(value || ""));
@@ -93,15 +91,6 @@ function printTable(title: string, table: HTMLTableElement | null, reportType = 
       h2{font-size:13px;margin:6px 0 0;color:#fff}
       table{width:100%;max-width:100%;border-collapse:collapse;table-layout:auto}
       th,td{overflow-wrap:anywhere}
-      .requisition-amount-print th,.requisition-amount-print td{padding:4px 3px!important;font-size:9px}
-      .requisition-amount-print th:nth-child(1){width:8%}
-      .requisition-amount-print th:nth-child(2){width:16%}
-      .requisition-amount-print th:nth-child(3){width:39%}
-      .requisition-amount-print th:nth-child(4){width:9%}
-      .requisition-amount-print th:nth-child(5){width:14%}
-      .requisition-amount-print th:nth-child(6){width:14%}
-      .requisition-amount-print td:nth-child(2),.requisition-amount-print td:nth-child(n+4){white-space:nowrap}
-      .requisition-amount-print tbody td:nth-child(n+4),.requisition-amount-print tfoot td:last-child{text-align:right!important}
       .signature{display:flex;justify-content:flex-end;margin:28px 8px 0;break-inside:avoid;page-break-inside:avoid}
       .signature-block{min-width:220px;text-align:center;border-top:1px solid #334155;padding-top:6px;font-size:10px;font-weight:700}
       @media print{
@@ -113,7 +102,7 @@ function printTable(title: string, table: HTMLTableElement | null, reportType = 
       }
     </style></head><body><header class="report-header" style="text-align:center;background:#123b5d;color:#fff;padding:9px 12px;border-bottom:5px solid #14b8a6;margin-bottom:8px">
       <div class="company" style="font-size:16px;font-weight:700;letter-spacing:.3px">DJ Hospitality &amp; Facility Management Private Limited</div>
-      <div class="report-type" style="font-size:9px;letter-spacing:1.5px;text-transform:uppercase;color:#b8e6e2;margin-top:3px">${escapedReportType}</div>
+      <div class="report-type" style="font-size:9px;letter-spacing:1.5px;text-transform:uppercase;color:#b8e6e2;margin-top:3px">Client Meal Ledger</div>
       <h2 style="font-size:13px;margin:6px 0 0;color:#fff">${escapedTitle}</h2>
     </header>${printableTable.outerHTML}<footer class="signature"><div class="signature-block">Authorised Signature for<br>DJ Hospitality &amp; Facility Management Private Limited</div></footer></body></html>`);
   printWindow.document.close();
@@ -840,7 +829,6 @@ function ClientRequisitionAmountTab({ clientId, clientName, month, year, canEdit
   const qc = useQueryClient();
   const [rows, setRows] = useState<RequisitionAmountRow[]>([emptyRequisitionRow(1)]);
   const [saving, setSaving] = useState(false);
-  const printTableRef = useRef<HTMLTableElement>(null);
   const queryKey = ["/api/client-requisition-amounts", clientId, month, year];
   const loadRows = async (): Promise<RequisitionAmountRow[]> => {
     const res = await fetch(`/api/client-forms/${clientId}/requisition-amounts?month=${month}&year=${year}`, { credentials: "include" });
@@ -965,9 +953,17 @@ function ClientRequisitionAmountTab({ clientId, clientName, month, year, canEdit
         <h3 className="font-semibold text-base text-blue-900">Requisition Amount — {MONTHS[month - 1]} {year}</h3>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => {
-            if (!printTable(reportTitle, printTableRef.current, "Requisition Amount")) {
+            const printWindow = window.open("", "_blank");
+            if (!printWindow) {
               toast({ title: "Print window nahi khula", description: "Browser me pop-up allow karein.", variant: "destructive" });
+              return;
             }
+            printWindow.document.write(requisitionPrintHtml(reportTitle, reportRows, grandTotal.toLocaleString("en-IN", { useGrouping: false, maximumFractionDigits: 2 })));
+            printWindow.document.close();
+            printWindow.focus();
+            window.setTimeout(() => {
+              if (!printWindow.closed) printWindow.print();
+            }, 500);
           }} data-testid="btn-print-requisition-amounts"><Printer className="w-4 h-4 mr-1" />Print</Button>
           <Button size="sm" variant="outline" onClick={exportExcel} data-testid="btn-export-requisition-amounts">
             <FileDown className="w-4 h-4 mr-1" />Export Excel
@@ -1035,13 +1031,6 @@ function ClientRequisitionAmountTab({ clientId, clientName, month, year, canEdit
               {canEdit && <td className="border" />}
             </tr>
           </tfoot>
-        </table>
-      </div>
-      <div className="hidden">
-        <table ref={printTableRef}>
-          <thead><tr>{headers.map(header => <th key={header}>{header}</th>)}</tr></thead>
-          <tbody>{reportRows.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column}>{value}</td>)}</tr>)}</tbody>
-          <tfoot><tr><td colSpan={5}>Total Amount</td><td>{fmt(grandTotal)}</td></tr></tfoot>
         </table>
       </div>
     </div>
