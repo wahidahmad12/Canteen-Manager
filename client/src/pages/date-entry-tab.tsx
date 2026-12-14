@@ -3793,6 +3793,21 @@ function SpecialOrderTab({ month, year, apiPath, title, splitByCategory = false 
     setRows(prev => [...prev, emptySpecialRow(prev.length + 1, month, year)]);
   };
 
+  const insertRowAfter = (idx: number) => {
+    setRows(prev => {
+      const next = [...prev];
+      next.splice(idx + 1, 0, { ...emptySpecialRow(idx + 2, month, year), orderType: prev[idx].orderType, _dirty: true });
+      return next.map((row, rowIdx) => {
+        const slNo = rowIdx + 1;
+        return {
+          ...row,
+          slNo,
+          _dirty: row._dirty || (Boolean(row.id) && row.slNo !== slNo),
+        };
+      });
+    });
+  };
+
   const deleteRow = async (idx: number) => {
     const row = rows[idx];
     if (row.id) {
@@ -4065,6 +4080,13 @@ function SpecialOrderTab({ month, year, apiPath, title, splitByCategory = false 
                     {row.total > 0 ? row.total.toFixed(2) : ''}
                   </td>
                   <td className="border border-slate-200 px-1 py-1 text-center">
+                    <button
+                      onClick={() => insertRowAfter(idx)}
+                      className="text-blue-500 hover:text-blue-700 hover:bg-blue-50 rounded p-0.5 transition-colors"
+                      title="Insert row below"
+                      aria-label={`Insert special order row after ${idx + 1}`}
+                      data-testid={`btn-insert-special-row-${idx}`}
+                    ><Plus className="w-4 h-4" /></button>
                     <button
                       onClick={() => deleteRow(idx)}
                       className="text-red-400 hover:text-red-600 hover:bg-red-50 rounded p-0.5 transition-colors"
