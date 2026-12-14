@@ -7,6 +7,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Plus, Trash2, Save, Loader2, FileDown, Upload, ChevronLeft, ChevronRight, Printer } from "lucide-react";
 import { summarizeCouponForm, type CouponFormData } from "@shared/client-coupons";
 import { addCouponReportSheet, couponReportHtml, makeCouponReport } from "@/lib/coupon-report";
+import { appendRequisitionRow, confirmSavedRequisitionRows, emptyRequisitionRow, removeRequisitionRow, saveRequisitionRows, type RequisitionAmountRow } from "@/lib/requisition-rows";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const PRESETS = ["Breakfast", "Lunch", "Evening Snack", "Dinner", "Tea"];
@@ -832,21 +833,6 @@ function ClientCouponLedger({ clientId, clientName, forms, month, year }: {
   );
 }
 
-type RequisitionAmountRow = {
-  id?: number;
-  slNo: number;
-  dateOfSupply: string;
-  particulars: string;
-  qty: number;
-  ratePerPlate: number;
-  total: number;
-  _dirty?: boolean;
-};
-
-function emptyRequisitionRow(slNo: number): RequisitionAmountRow {
-  return { slNo, dateOfSupply: "", particulars: "", qty: 0, ratePerPlate: 0, total: 0, _dirty: false };
-}
-
 function ClientRequisitionAmountTab({ clientId, clientName, month, year, canEdit }: {
   clientId: number; clientName: string; month: number; year: number; canEdit: boolean;
 }) {
@@ -856,20 +842,25 @@ function ClientRequisitionAmountTab({ clientId, clientName, month, year, canEdit
   const [saving, setSaving] = useState(false);
   const printTableRef = useRef<HTMLTableElement>(null);
   const queryKey = ["/api/client-requisition-amounts", clientId, month, year];
-  const { data = [], isLoading, isError } = useQuery<RequisitionAmountRow[]>({
+  const loadRows = async (): Promise<RequisitionAmountRow[]> => {
+    const res = await fetch(`/api/client-forms/${clientId}/requisition-amounts?month=${month}&year=${year}`, { credentials: "include" });
+    if (!res.ok) throw new Error("Failed to load requisition amounts");
+    const result = await res.json();
+    if (!Array.isArray(result)) throw new Error("Invalid requisition amounts response");
+    return result;
+  };
+  const hydrateRows = (data: RequisitionAmountRow[]) => data.length > 0
+    ? data.map(row => ({ ...row, qty: Number(row.qty) || 0, ratePerPlate: Number(row.ratePerPlate) || 0, total: Number(row.total) || 0, _dirty: false }))
+    : [emptyRequisitionRow(1)];
+  const { data, isLoading, isError } = useQuery<RequisitionAmountRow[]>({
     queryKey,
-    queryFn: async () => {
-      const res = await fetch(`/api/client-forms/${clientId}/requisition-amounts?month=${month}&year=${year}`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load requisition amounts");
-      return res.json();
-    },
+    queryFn: loadRows,
     refetchInterval: false,
   });
 
   useEffect(() => {
-    setRows(data.length > 0
-      ? data.map(row => ({ ...row, qty: Number(row.qty) || 0, ratePerPlate: Number(row.ratePerPlate) || 0, total: Number(row.total) || 0, _dirty: false }))
-      : [emptyRequisitionRow(1)]);
+    if (!data) return;
+    setRows(hydrateRows(data));
   }, [data, month, year]);
 
   const updateRow = (index: number, field: keyof RequisitionAmountRow, value: string | number) => {
@@ -886,7 +877,7 @@ function ClientRequisitionAmountTab({ clientId, clientName, month, year, canEdit
     });
   };
 
-  const addRow = () => setRows(previous => [...previous, emptyRequisitionRow(previous.length + 1)]);
+  const addRow = () => setRows(appendRequisitionRow);
 
   const insertRowAfter = (index: number) => {
     setRows(previous => {
@@ -917,38 +908,21 @@ function ClientRequisitionAmountTab({ clientId, clientName, month, year, canEdit
         return;
       }
     }
-    setRows(previous => previous
-      .filter((_, rowIndex) => rowIndex !== index)
-      .map((item, rowIndex) => ({ ...item, slNo: rowIndex + 1, _dirty: Boolean(item.id) })));
+    setRows(previous => removeRequisitionRow(previous, index));
   };
 
   const saveAll = async () => {
     setSaving(true);
     try {
-      for (let index = 0; index < rows.length; index++) {
-        const row = rows[index];
-        if (!row._dirty) continue;
-        const payload = {
-          month, year, slNo: index + 1, dateOfSupply: row.dateOfSupply,
-          particulars: row.particulars, qty: row.qty, ratePerPlate: row.ratePerPlate,
-        };
-        const res = await fetch(
-          row.id
-            ? `/api/client-forms/${clientId}/requisition-amounts/${row.id}`
-            : `/api/client-forms/${clientId}/requisition-amounts`,
-          {
-            method: row.id ? "PUT" : "POST",
-            credentials: "include",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload),
-          },
-        );
-        if (!res.ok) {
-          const error = await res.json().catch(() => ({}));
-          throw new Error(error.message || `Could not save row ${index + 1}`);
-        }
-      }
-      await qc.invalidateQueries({ queryKey });
+      const savedIds = rows.flatMap(row => row._dirty && row.id ? [row.id] : []);
+      await saveRequisitionRows(rows, clientId, month, year, (index, id) => {
+        savedIds.push(id);
+        setRows(previous => previous.map((row, rowIndex) => rowIndex === index ? { ...row, id } : row));
+      });
+      const savedRows = await loadRows();
+      confirmSavedRequisitionRows(savedRows, savedIds);
+      qc.setQueryData(queryKey, savedRows);
+      setRows(hydrateRows(savedRows));
       toast({ title: "Requisition amounts saved" });
     } catch (error: any) {
       toast({ title: "Save failed", description: error.message, variant: "destructive" });
@@ -958,7 +932,7 @@ function ClientRequisitionAmountTab({ clientId, clientName, month, year, canEdit
   };
 
   if (isLoading) return <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin" /></div>;
-  if (isError) return <div className="text-sm text-red-600 py-6">Requisition amounts could not be loaded. Refresh and try again.</div>;
+  if (isError && !data) return <div className="text-sm text-red-600 py-6">Requisition amounts could not be loaded. Refresh and try again.</div>;
 
   const grandTotal = rows.reduce((total, row) => total + row.total, 0);
   const reportTitle = `${clientName} — Requisition Amount — ${MONTHS[month - 1]} ${year}`;
@@ -1000,7 +974,7 @@ function ClientRequisitionAmountTab({ clientId, clientName, month, year, canEdit
           </Button>
           {canEdit && (
             <>
-              <Button size="sm" variant="outline" onClick={addRow} data-testid="btn-add-requisition-row">
+              <Button size="sm" variant="outline" onClick={addRow} disabled={saving} data-testid="btn-add-requisition-row">
                 <Plus className="w-4 h-4 mr-1" />Add Row
               </Button>
               <Button size="sm" onClick={saveAll} disabled={saving} data-testid="btn-save-requisition-amounts">
@@ -1029,24 +1003,24 @@ function ClientRequisitionAmountTab({ clientId, clientName, month, year, canEdit
               <tr key={row.id ?? `new-${index}`} className={row._dirty ? "bg-amber-50" : index % 2 === 0 ? "bg-white" : "bg-slate-50"}>
                 <td className="border border-slate-200 px-2 py-1 text-center text-slate-500">{index + 1}</td>
                 <td className="border border-slate-200 px-2 py-1">
-                  <Input type="date" value={row.dateOfSupply} disabled={!canEdit} onChange={event => updateRow(index, "dateOfSupply", event.target.value)} className="h-8 min-w-36 text-xs" />
+                  <Input type="date" value={row.dateOfSupply} disabled={!canEdit || saving} onChange={event => updateRow(index, "dateOfSupply", event.target.value)} className="h-8 min-w-36 text-xs" />
                 </td>
                 <td className="border border-slate-200 px-2 py-1">
-                  <Input value={row.particulars} disabled={!canEdit} onChange={event => updateRow(index, "particulars", event.target.value)} className="h-8 min-w-48 text-xs" />
+                  <Input value={row.particulars} disabled={!canEdit || saving} onChange={event => updateRow(index, "particulars", event.target.value)} className="h-8 min-w-48 text-xs" />
                 </td>
                 <td className="border border-slate-200 px-2 py-1">
-                  <Input type="number" min="0" step="any" value={row.qty || ""} disabled={!canEdit} onChange={event => updateRow(index, "qty", Number(event.target.value) || 0)} className="h-8 min-w-20 text-center text-xs" />
+                  <Input type="number" min="0" step="any" value={row.qty || ""} disabled={!canEdit || saving} onChange={event => updateRow(index, "qty", Number(event.target.value) || 0)} className="h-8 min-w-20 text-center text-xs" />
                 </td>
                 <td className="border border-slate-200 px-2 py-1">
-                  <Input type="number" min="0" step="0.01" value={row.ratePerPlate || ""} disabled={!canEdit} onChange={event => updateRow(index, "ratePerPlate", Number(event.target.value) || 0)} className="h-8 min-w-28 text-center text-xs" />
+                  <Input type="number" min="0" step="0.01" value={row.ratePerPlate || ""} disabled={!canEdit || saving} onChange={event => updateRow(index, "ratePerPlate", Number(event.target.value) || 0)} className="h-8 min-w-28 text-center text-xs" />
                 </td>
                 <td className="border border-slate-200 px-2 py-1 text-right font-medium">{fmt(row.total)}</td>
                 {canEdit && (
                   <td className="border border-slate-200 px-1 py-1 text-center">
-                    <Button size="icon" variant="ghost" className="h-8 w-8 text-blue-600" onClick={() => insertRowAfter(index)} aria-label={`Insert requisition row after ${index + 1}`} data-testid={`btn-insert-requisition-row-${index}`}>
+                    <Button size="icon" variant="ghost" className="h-8 w-8 text-blue-600" onClick={() => insertRowAfter(index)} disabled={saving} aria-label={`Insert requisition row after ${index + 1}`} data-testid={`btn-insert-requisition-row-${index}`}>
                       <Plus className="w-4 h-4" />
                     </Button>
-                    <Button size="icon" variant="ghost" className="h-8 w-8 text-red-600" onClick={() => deleteRow(index)} aria-label={`Delete requisition row ${index + 1}`}>
+                    <Button size="icon" variant="ghost" className="h-8 w-8 text-red-600" onClick={() => deleteRow(index)} disabled={saving} aria-label={`Delete requisition row ${index + 1}`}>
                       <Trash2 className="w-4 h-4" />
                     </Button>
                   </td>
