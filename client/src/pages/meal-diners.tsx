@@ -13,6 +13,7 @@ import { useLang } from "@/contexts/language-context";
 import { useMealRegisterClient } from "@/hooks/use-meal-register-client";
 import { apiRequest } from "@/lib/queryClient";
 import { normalizeDinerCode } from "@shared/meal-register";
+import { canteenEmployeeHeaders, parseCanteenEmployeeRows } from "@shared/canteen-employee-spreadsheet";
 
 type Diner = {
   id: number;
@@ -128,7 +129,7 @@ export default function MealDinersPage() {
       ]);
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
-        ["Sl No", "Employee ID", "Old Employee ID", "Employee Name", "Company", "Department", "Shift", "Mobile", "Food Preference", "Active"],
+        [...canteenEmployeeHeaders],
         ...rows,
       ]), "Employees");
       XLSX.writeFile(workbook, `Canteen_Employees_${selectedClient.replace(/[^A-Za-z0-9_-]+/g, "_")}.xlsx`);
@@ -136,6 +137,26 @@ export default function MealDinersPage() {
       toast({ title: tr("exportExcel"), description: error instanceof Error ? error.message : String(error), variant: "destructive" });
     } finally {
       setExcelBusy(false);
+    }
+  };
+  const downloadTemplate = async () => {
+    try {
+      const XLSX = await import("xlsx");
+      const workbook = XLSX.utils.book_new();
+      const sheet = XLSX.utils.aoa_to_sheet([[...canteenEmployeeHeaders]]);
+      sheet["!cols"] = canteenEmployeeHeaders.map((header) => ({ wch: Math.max(header.length + 2, 16) }));
+      XLSX.utils.book_append_sheet(workbook, sheet, "Employees");
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+        ["Instructions"],
+        ["Enter employees on the Employees sheet. Employee ID is required."],
+        ["Active: leave blank for Active, or enter Active or Inactive."],
+        ["Company must match a name in Client Names; it may be left blank."],
+        ["Format employee IDs and mobile numbers as text to preserve leading zeroes."],
+        ["Import updates existing Employee IDs for the selected client, including Active status."],
+      ]), "Instructions");
+      XLSX.writeFile(workbook, "Canteen_Employee_Import_Template.xlsx");
+    } catch (error) {
+      toast({ title: tr("excelTemplate"), description: error instanceof Error ? error.message : String(error), variant: "destructive" });
     }
   };
   const importEmployees = async (file: File) => {
@@ -146,26 +167,7 @@ export default function MealDinersPage() {
       const sheet = workbook.Sheets[workbook.SheetNames[0]];
       if (!sheet) throw new Error("Spreadsheet has no worksheet");
       const data = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1, raw: false, defval: "" });
-      const headers = (data[0] || []).map((value) => String(value).trim().toLowerCase().replace(/\s+/g, " "));
-      const required = ["employee id", "old employee id", "employee name", "company", "department", "shift", "mobile", "food preference", "active"];
-      if (required.some((header) => headers.filter((value) => value === header).length !== 1)) {
-        throw new Error("Spreadsheet must contain each employee column from the Excel export.");
-      }
-      const rows = data.slice(1).map((row, index) => ({ row, rowNumber: index + 2 }))
-        .filter(({ row }) => row.some((value) => String(value).trim())).map(({ row, rowNumber }) => {
-        const get = (header: string) => String(row[headers.indexOf(header)] ?? "").trim();
-        const activeValue = get("active").toLowerCase();
-        if (!["active", "inactive", "true", "false", "yes", "no", "1", "0"].includes(activeValue)) {
-          throw new Error(`Invalid Active value on row ${rowNumber}`);
-        }
-        return {
-          dinerCode: get("employee id"), oldEmployeeId: get("old employee id"), name: get("employee name"),
-          companyName: get("company"), department: get("department"), shift: get("shift"),
-          mobile: get("mobile"), foodPreference: get("food preference"),
-          isActive: ["active", "true", "yes", "1"].includes(activeValue),
-        };
-      });
-      if (!rows.length) throw new Error("Spreadsheet has no employee rows");
+      const rows = parseCanteenEmployeeRows(data);
       if (!window.confirm(tr("excelImportConfirm").replace("{count}", String(rows.length)))) return;
       const response = await apiRequest("POST", "/api/meal-diners/excel", { rows, clientName: selectedClient });
       const result = await response.json() as { imported: number };
@@ -201,6 +203,7 @@ export default function MealDinersPage() {
             ) : <div className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm"><span className="text-slate-300">{tr("selectClient")}: </span><strong>{selectedClient || "—"}</strong></div>}
             <Button disabled={!selectedClient} className="border-slate-600 bg-slate-800 text-amber-300 hover:bg-slate-700" variant="outline" onClick={() => setBulkOpen(true)}><Upload className="mr-2 h-4 w-4" />{tr("bulkImport")}</Button>
             <input ref={excelRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void importEmployees(file); }} />
+            <Button disabled={excelBusy} variant="outline" onClick={() => void downloadTemplate()}><Download className="mr-2 h-4 w-4" />{tr("excelTemplate")}</Button>
             <Button disabled={!selectedClient || excelBusy} variant="outline" onClick={() => excelRef.current?.click()}><Upload className="mr-2 h-4 w-4" />{tr("import")} Excel</Button>
             <Button disabled={!selectedClient || excelBusy} variant="outline" onClick={() => void exportEmployees()}><Download className="mr-2 h-4 w-4" />{tr("exportExcel")}</Button>
             <Button disabled={!selectedClient} className="bg-amber-500 font-bold text-slate-950 hover:bg-amber-400" onClick={openNew}><Plus className="mr-2 h-4 w-4" />{tr("addDiner")}</Button>
