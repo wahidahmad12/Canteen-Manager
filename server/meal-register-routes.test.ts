@@ -59,3 +59,187 @@ test("employee Excel import validates the client and IDs before committing scope
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 });
+
+test("payment methods, repeated actions, refunds, legacy residuals and scoped totals persist", async () => {
+    type Row = Record<string, any>;
+    let entries: Row[] = [];
+    let tpEntries: Row[] = [];
+    let transactions: Row[] = [];
+    let snapshot = "";
+    let failTransaction = false;
+    const query = async (sql: string, values: any[] = []): Promise<any> => {
+      if (sql.includes("SELECT id FROM client_names")) return [values[0] === "Client" ? [{ id: 1 }] : []];
+      if (sql.includes("SELECT name FROM meal_diners")) return [[{ name: "Diner" }]];
+      if (sql.includes("GROUP BY") && sql.includes("AS amount")) {
+        const [format, clientName, start, end] = values;
+        const inRange = (e: Row) => e.clientName === clientName && e.date >= start && e.date < end;
+        const grouped = new Map<string, Row>();
+        const add = (date: string, method: string | null, legacy: boolean, amount: number) => {
+          const periodKey = date.slice(0, format === "%Y-%m-%d" ? 10 : 7);
+          const key = `${periodKey}:${method}:${legacy}`;
+          const row = grouped.get(key) ?? { periodKey, paymentMethod: method, legacy: Number(legacy), amount: 0 };
+          row.amount += amount;
+          grouped.set(key, row);
+        };
+        if (sql.includes("FROM meal_register_payment_transactions t")) {
+          for (const t of transactions) {
+            const entry = entries.find((e) => e.id === t.entryId && e.clientName === t.clientName && inRange(e));
+            if (entry) add(entry.date, t.paymentMethod, entry.initialPaymentAmount == null, t.amount);
+          }
+        } else if (sql.includes("FROM meal_register_tp_entries")) {
+          for (const e of tpEntries.filter(inRange)) add(e.date, e.paymentMethod, false, e.totalAmount);
+        } else {
+          for (const e of entries.filter(inRange)) add(e.date, e.paymentMethod, e.initialPaymentAmount == null,
+            e.initialPaymentAmount ?? e.morningCash + e.lunchCash - (e.returnSettled ? e.originalReturn : 0));
+        }
+        return [[...grouped.values()]];
+      }
+      if (sql.includes("FROM meal_register_payment_transactions t")) {
+        return [transactions.filter((t) => t.clientName === values[0] && entries.some((e) => e.id === t.entryId && e.date === values[1] && e.clientName === values[0]))];
+      }
+      if (sql.includes("SELECT id, action, kind, amount")) {
+        return [transactions.filter((t) => t.clientName === values[0] && t.entryId === values[1])];
+      }
+      if (sql.includes("INSERT INTO meal_register_payment_transactions")) {
+        if (failTransaction) throw new Error("ledger failure");
+        const [entryId, clientName, action, kind, amount, paymentMethod] = values;
+        transactions.push({ id: transactions.length + 1, entryId, clientName, action, kind, amount, paymentMethod, createdAt: "2026-01-01T00:00:00.000Z" });
+        return [{ insertId: transactions.length }];
+      }
+      if (sql.includes("INSERT INTO meal_register_entries")) {
+        const [clientName, date, dinerCode, dinerName, mealType, morningCash, lunchCash, originalDue, originalReturn, paymentMethod, initialPaymentAmount] = values;
+        const id = entries.length + 1;
+        entries.push({ id, clientName, date, dinerCode, dinerName, mealType, morningCash, lunchCash, originalDue, originalReturn, paymentMethod, initialPaymentAmount, dueSettled: 0, returnSettled: 0 });
+        return [{ insertId: id }];
+      }
+      if (sql.includes("INSERT INTO meal_register_tp_entries")) {
+        const [clientName, date, mealCode, qty, unitPrice, totalAmount, paymentMethod] = values;
+        const id = tpEntries.length + 1;
+        tpEntries.push({ id, clientName, date, mealCode, qty, unitPrice, totalAmount, paymentMethod });
+        return [{ insertId: id }];
+      }
+      if (sql.includes("FROM meal_register_tp_entries")) return [tpEntries.filter((e) => e.clientName === values[0] && e.date === values[1])];
+      if (sql.includes("UPDATE meal_register_entries")) {
+        const [mealType, morningCash, lunchCash, originalDue, originalReturn, dueSettled, returnSettled, id, clientName] = values;
+        Object.assign(entries.find((e) => e.id === id && e.clientName === clientName)!, { mealType, morningCash, lunchCash, originalDue, originalReturn, dueSettled, returnSettled });
+        return [{ affectedRows: 1 }];
+      }
+      if (sql.includes("FROM meal_register_entries")) {
+        if (sql.includes("WHERE id = ?")) return [entries.filter((e) => e.id === values[0] && e.clientName === values[1])];
+        return [entries.filter((e) => e.clientName === values[0] && e.date === values[1] && (values.length < 3 || e.dinerCode === values[2]))];
+      }
+      throw new Error(`Unexpected SQL: ${sql}`);
+    };
+    const connection = {
+      query,
+      async beginTransaction() { snapshot = JSON.stringify({ entries, tpEntries, transactions }); },
+      async commit() {},
+      async rollback() { ({ entries, tpEntries, transactions } = JSON.parse(snapshot)); },
+      release() {},
+    };
+    const pool = { query, async getConnection() { return connection; } } as unknown as Pool;
+    const allow: RequestHandler = (_req, _res, next) => next();
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      req.session = (req.headers["x-regular-user"]
+        ? { role: "user", userId: 7, clientName: "Client" }
+        : { role: "admin", userId: 7 }) as typeof req.session;
+      next();
+    });
+    registerMealRegisterRoutes(app, pool, () => allow, allow);
+    const server = app.listen(0, "127.0.0.1");
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Server did not start");
+    const base = `http://127.0.0.1:${address.port}/api/meal-register`;
+    const request = (path: string, method: string, body: Row) => fetch(base + path, {
+      method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientName: "Client", ...body }),
+    });
+    const action = (id: number, body: Row) => request(`/entries/${id}/action`, "PATCH", body);
+    try {
+      const date = "2026-01-01";
+      assert.equal((await request("/entries", "POST", { date, dinerCode: "1", mealType: "BF", cash: 2, paymentMethod: "Cash" })).status, 400);
+      assert.equal((await request("/tp-entries", "POST", { date, mealCode: "TP_BF", qty: 1, paymentMethod: "UPI" })).status, 400);
+      assert.equal((await action(1, { action: "settle", paymentMethod: "Cash" })).status, 400);
+      assert.equal((await request("/entries", "POST", { clientName: "Other", date, dinerCode: "1", mealType: "BF", cash: 2 })).status, 400);
+      let response = await request("/entries", "POST", { date, dinerCode: "1", mealType: "BF", cash: 2, paymentMethod: "cash" });
+      assert.equal(response.status, 201);
+      let body = await response.json() as any;
+      assert.deepEqual(body.payments, [{ paymentMethod: "cash", amount: 2 }]);
+      response = await action(1, { action: "settle", paymentMethod: "online" });
+      body = await response.json();
+      assert.deepEqual(body.payments, [{ paymentMethod: "cash", amount: 2 }, { paymentMethod: "online", amount: 23 }]);
+      assert.equal(body.transactions[0].action, "settle");
+      assert.equal(body.transactions[0].kind, "payment");
+      await action(1, { action: "add_lunch_20", paymentMethod: "cash" });
+      body = await (await action(1, { action: "add_lunch_20", paymentMethod: "online" })).json();
+      assert.deepEqual(body.payments.map((p: any) => p.amount), [2, 23, 20, 20]);
+      failTransaction = true;
+      assert.equal((await action(1, { action: "add_lunch_20", paymentMethod: "cash" })).status, 500);
+      failTransaction = false;
+      assert.equal(entries[0].lunchCash, 63);
+      response = await request("/entries", "POST", { date, dinerCode: "2", mealType: "Lunch", cash: 25, paymentMethod: "online" });
+      assert.equal(response.status, 201);
+      body = await (await action(2, { action: "settle", paymentMethod: "cash" })).json();
+      assert.deepEqual(body.payments, [{ paymentMethod: "online", amount: 25 }, { paymentMethod: "cash", amount: -5 }]);
+      assert.equal(body.transactions[0].kind, "return");
+      assert.equal((await action(2, { action: "settle", paymentMethod: "online" })).status, 200);
+      assert.equal(transactions.length, 4);
+      entries.push({ id: 3, clientName: "Client", date, dinerCode: "EMP-003", dinerName: "Legacy", mealType: "BF", morningCash: 2, lunchCash: 0, originalDue: 3, originalReturn: 0, dueSettled: 0, returnSettled: 0, paymentMethod: null, initialPaymentAmount: null });
+      body = await (await action(3, { action: "settle", paymentMethod: "online" })).json();
+      assert.deepEqual(body.payments, [{ paymentMethod: null, amount: 2 }, { paymentMethod: "online", amount: 23 }]);
+      body = await (await request("/tp-entries", "POST", { date, mealCode: "TP_BF", qty: 2, paymentMethod: "online" })).json();
+      assert.equal(body.paymentMethod, "online");
+      body = await (await request("/tp-entries", "POST", { date, mealCode: "TP_BF", qty: 1 })).json();
+      assert.equal(body.paymentMethod, null);
+      response = await fetch(`${base}?date=${date}&clientName=Client`);
+      body = await response.json();
+      assert.deepEqual(body.paymentTotals, { cash: 17, online: 131, unknown: 22 });
+      assert.deepEqual(body.entries[2].payments, [{ paymentMethod: null, amount: 2 }, { paymentMethod: "online", amount: 23 }]);
+      assert.equal(body.tpEntries[0].paymentMethod, "online");
+      assert.equal(body.tpEntries[1].paymentMethod, null);
+      entries.push({ id: 4, clientName: "Client", date: "2026-02-01", dinerCode: "E4", dinerName: "Legacy refund", mealType: "Lunch", morningCash: 0, lunchCash: 25, originalDue: 0, originalReturn: 5, dueSettled: 0, returnSettled: 0, paymentMethod: null, initialPaymentAmount: null });
+      body = await (await action(4, { action: "settle", paymentMethod: "cash" })).json();
+      assert.deepEqual(body.payments, [{ paymentMethod: null, amount: 25 }, { paymentMethod: "cash", amount: -5 }]);
+      tpEntries.push({ id: 3, clientName: "Client", date: "2025-12-31", mealCode: "TP_BF", qty: 1, unitPrice: 20, totalAmount: 20, paymentMethod: "cash" });
+      tpEntries.push({ id: 4, clientName: "Client", date: "2026-02-01", mealCode: "TP_BF", qty: 1, unitPrice: 20, totalAmount: 20, paymentMethod: "cash" });
+      tpEntries.push({ id: 5, clientName: "Client", date: "2026-01-31", mealCode: "TP_BF", qty: 1, unitPrice: 20, totalAmount: 20, paymentMethod: "cash" });
+      entries.push({ id: 5, clientName: "Other", date, morningCash: 9999, lunchCash: 0, originalReturn: 0, returnSettled: 0, paymentMethod: "cash", initialPaymentAmount: 9999 });
+      assert.equal((await action(5, { action: "add_lunch_20", paymentMethod: "cash" })).status, 404);
+      const report = (query: string, headers?: Record<string, string>) => fetch(`${base}/payment-report?${query}`, { headers });
+      assert.equal((await report("clientName=Client&period=day&date=2026-01-01")).status, 400);
+      assert.equal((await report("clientName=Client&period=month&date=2026-02-30")).status, 400);
+      assert.equal((await report("clientName=Other&period=month&date=2026-01-01")).status, 400);
+      response = await report("clientName=Client&period=month&date=2026-01-15");
+      const jan = {
+        permanent: { cash: 17, online: 91, unknown: 2 },
+        thirdParty: { cash: 0, online: 40, unknown: 20 },
+      };
+      const janTotals = { ...jan, thirdParty: { cash: 20, online: 40, unknown: 20 } };
+      const day31 = { period: "2026-01-31", permanent: { cash: 0, online: 0, unknown: 0 }, thirdParty: { cash: 20, online: 0, unknown: 0 } };
+      assert.deepEqual(await response.json(), { rows: [{ period: "2026-01-01", ...jan }, day31], totals: janTotals });
+      response = await report("clientName=Client&period=year&date=2026-08-15");
+      assert.deepEqual(await response.json(), {
+        rows: [
+          { period: "2026-01", ...janTotals },
+          { period: "2026-02", permanent: { cash: -5, online: 0, unknown: 25 }, thirdParty: { cash: 20, online: 0, unknown: 0 } },
+        ],
+        totals: { permanent: { cash: 12, online: 91, unknown: 27 }, thirdParty: { cash: 40, online: 40, unknown: 20 } },
+      });
+      response = await report("clientName=Other&period=month&date=2026-01-15", { "x-regular-user": "1" });
+      assert.deepEqual(await response.json(), { rows: [{ period: "2026-01-01", ...jan }, day31], totals: janTotals });
+      response = await report("clientName=Client&period=month&date=2026-03-01");
+      assert.deepEqual(await response.json(), { rows: [], totals: { permanent: { cash: 0, online: 0, unknown: 0 }, thirdParty: { cash: 0, online: 0, unknown: 0 } } });
+      response = await request("/entries", "POST", { date: "2026-03-01", dinerCode: "6", mealType: "Lunch", cash: 0 });
+      body = await response.json();
+      assert.equal(body.paymentMethod, null);
+      const id = body.id;
+      body = await (await action(id, { action: "add_lunch_due" })).json();
+      assert.deepEqual(body.transactions, []);
+      body = await (await action(id, { action: "settle" })).json();
+      assert.deepEqual(body.payments, [{ paymentMethod: null, amount: 40 }]);
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+});

@@ -11,6 +11,7 @@ import { useMealRegisterClient } from "@/hooks/use-meal-register-client";
 import { useToast } from "@/hooks/use-toast";
 import { useLang } from "@/contexts/language-context";
 import { apiRequest } from "@/lib/queryClient";
+import { calculatePaymentTotals, type PaymentMethod, type PaymentTotals, type PaymentTransaction } from "@/lib/meal-payment-report";
 import { Link } from "wouter";
 import {
   addLunch20,
@@ -27,10 +28,23 @@ import {
 } from "@shared/meal-register";
 
 type Diner = { id: number; dinerCode: string; oldEmployeeId: string; name: string };
-type RegisterEntry = MealEntry & { id: number; date: string };
-type TpEntry = { id: number; date: string; mealCode: TpMealCode; qty: number; unitPrice: number; totalAmount: number };
+type RegisterEntry = MealEntry & { id: number; date: string; payments?: PaymentTransaction[] };
+type TpEntry = { id: number; date: string; mealCode: TpMealCode; qty: number; unitPrice: number; totalAmount: number; paymentMethod: PaymentMethod | null };
 type RegisterData = { entries: RegisterEntry[]; tpEntries: TpEntry[] };
 type DuplicateError = Error & { entry?: RegisterEntry };
+type EntryAction = "settle" | "add_lunch_20" | "add_lunch_due";
+type PaymentReportRow = { period: string; permanent: PaymentTotals; thirdParty: PaymentTotals };
+type PaymentReport = { rows: PaymentReportRow[]; totals: Omit<PaymentReportRow, "period"> };
+
+function PaymentButtons({ value, onChange }: { value: PaymentMethod | null; onChange: (value: PaymentMethod) => void }) {
+  const { tr } = useLang();
+  return <div role="group" aria-label={tr("paymentMethod")} className="flex flex-wrap items-center gap-2">
+    <span className="text-sm font-semibold">{tr("paymentMethod")}</span>
+    {(["cash", "online"] as const).map((method) => (
+      <Button key={method} type="button" size="sm" variant={value === method ? "default" : "outline"} aria-pressed={value === method} onClick={() => onChange(method)}>{tr(method)}</Button>
+    ))}
+  </div>;
+}
 
 function localDateKey(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -65,6 +79,11 @@ export default function MealRegisterPage() {
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<number | null>(null);
   const [customMeal, setCustomMeal] = useState<MealType>("Both");
   const [customCash, setCustomCash] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null);
+  const [tpPaymentMethod, setTpPaymentMethod] = useState<PaymentMethod | null>(null);
+  const [pendingAction, setPendingAction] = useState<{ entry: RegisterEntry; action: EntryAction } | null>(null);
+  const [reportPeriod, setReportPeriod] = useState<"month" | "year">("month");
+  const [reportDate, setReportDate] = useState(() => localDateKey());
   const [filter, setFilter] = useState<"all" | "pending">("all");
   const [search, setSearch] = useState("");
   const [duplicate, setDuplicate] = useState<RegisterEntry | null>(null);
@@ -85,6 +104,14 @@ export default function MealRegisterPage() {
     queryFn: async () => (await apiRequest("GET", `/api/meal-register?date=${encodeURIComponent(date)}&clientName=${encodeURIComponent(selectedClient)}`)).json() as Promise<RegisterData>,
     enabled: !!selectedClient,
   });
+  const paymentReportQuery = useQuery({
+    queryKey: ["/api/meal-register/payment-report", selectedClient, reportPeriod, reportDate],
+    queryFn: async () => {
+      const params = new URLSearchParams({ clientName: selectedClient, period: reportPeriod, date: reportDate });
+      return (await apiRequest("GET", `/api/meal-register/payment-report?${params}`)).json() as Promise<PaymentReport>;
+    },
+    enabled: !!selectedClient && !!reportDate,
+  });
   const entries = registerQuery.data?.entries || [];
   const tpEntries = registerQuery.data?.tpEntries || [];
   const diners = dinersQuery.data || [];
@@ -97,22 +124,27 @@ export default function MealRegisterPage() {
     setDinerCode("");
     setEmployeeNameSearch("");
     setSelectedEmployeeId(null);
+    setPaymentMethod(null);
+    setTpPaymentMethod(null);
   }, [selectedClient]);
   const weekday = weekdayFor(date);
   const locale = lang === "hi" ? "hi-IN" : lang === "bn" ? "bn-BD" : "en";
   const weekdayName = new Date(2025, 0, 5 + weekday).toLocaleDateString(locale, { weekday: "long" });
   const weekdayShort = new Date(2025, 0, 5 + weekday).toLocaleDateString(locale, { weekday: "short" });
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["/api/meal-register", date, selectedClient] });
-  const tpInvalidate = () => qc.invalidateQueries({ queryKey: ["/api/meal-register", date, selectedClient] });
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["/api/meal-register", date, selectedClient] });
+    qc.invalidateQueries({ queryKey: ["/api/meal-register/payment-report", selectedClient] });
+  };
+  const tpInvalidate = invalidate;
 
   const entryMutation = useMutation({
-    mutationFn: async ({ mealType, cash }: { mealType: MealType; cash: number }) => {
+    mutationFn: async ({ mealType, cash, method }: { mealType: MealType; cash: number; method: PaymentMethod | null }) => {
       if (!matchedEmployee) throw new Error(employeeMatches.length > 1 ? tr("selectEmployeeMatch") : tr("dinerNotFoundForClient"));
       const response = await fetch("/api/meal-register/entries", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ date, dinerCode: matchedEmployee.dinerCode, mealType, cash, clientName: selectedClient }),
+        body: JSON.stringify({ date, dinerCode: matchedEmployee.dinerCode, mealType, cash, paymentMethod: method, clientName: selectedClient }),
       });
       const data = await response.json();
       if (response.status === 409) throw Object.assign(new Error(data.message), { entry: data.entry as RegisterEntry });
@@ -125,6 +157,8 @@ export default function MealRegisterPage() {
       setDinerCode("");
       setEmployeeNameSearch("");
       setSelectedEmployeeId(null);
+      setPaymentMethod(null);
+      setCustomCash("");
       invalidate();
     },
     onError: (error: DuplicateError) => {
@@ -133,9 +167,9 @@ export default function MealRegisterPage() {
     },
   });
   const actionMutation = useMutation({
-    mutationFn: async ({ id, action }: { id: number; action: "settle" | "add_lunch_20" | "add_lunch_due" }) =>
-      apiRequest("PATCH", `/api/meal-register/entries/${id}/action`, { action, clientName: selectedClient }),
-    onSuccess: () => { setDuplicate(null); invalidate(); },
+    mutationFn: async ({ id, action, method }: { id: number; action: EntryAction; method?: PaymentMethod }) =>
+      apiRequest("PATCH", `/api/meal-register/entries/${id}/action`, { action, paymentMethod: method, clientName: selectedClient }),
+    onSuccess: () => { setDuplicate(null); setPendingAction(null); invalidate(); },
     onError: (error: Error) => toast({ title: error.message, variant: "destructive" }),
   });
   const deleteEntryMutation = useMutation({
@@ -144,9 +178,9 @@ export default function MealRegisterPage() {
     onError: (error: Error) => toast({ title: error.message, variant: "destructive" }),
   });
   const tpAddMutation = useMutation({
-    mutationFn: ({ mealCode, qty }: { mealCode: TpMealCode; qty: number }) =>
-      apiRequest("POST", "/api/meal-register/tp-entries", { date, mealCode, qty, clientName: selectedClient }),
-    onSuccess: () => invalidate(),
+    mutationFn: ({ mealCode, qty, method }: { mealCode: TpMealCode; qty: number; method: PaymentMethod }) =>
+      apiRequest("POST", "/api/meal-register/tp-entries", { date, mealCode, qty, paymentMethod: method, clientName: selectedClient }),
+    onSuccess: () => { setTpPaymentMethod(null); invalidate(); },
     onError: (error: Error) => toast({ title: error.message, variant: "destructive" }),
   });
   const tpDeleteMutation = useMutation({
@@ -187,6 +221,16 @@ export default function MealRegisterPage() {
       amount: Object.values(totals).reduce((sum, value) => sum + value.amount, 0),
     };
   }, [tpEntries]);
+  const permanentPayments = calculatePaymentTotals(entries.map((entry) => ({
+    net: evaluateEntry(entry).netPaid,
+    payments: entry.payments ?? [],
+  })));
+  const thirdPartyPayments = calculatePaymentTotals(tpEntries.map((entry) => ({
+    net: Number(entry.totalAmount),
+    payments: [{ paymentMethod: entry.paymentMethod, amount: Number(entry.totalAmount) }],
+  })));
+  const paymentBreakdown = (totals: PaymentTotals) =>
+    `${tr("cash")}: ${formatMoney(totals.cash)} · ${tr("online")}: ${formatMoney(totals.online)} · ${tr("unknownPayment")}: ${formatMoney(totals.unknown)}`;
   const filteredEntries = useMemo(() => entries.filter((entry) => {
     const evaluated = evaluateEntry(entry);
     const isPending = evaluated.activeDue > 0 || evaluated.activeReturn > 0;
@@ -206,7 +250,11 @@ export default function MealRegisterPage() {
       toast({ title: tr("cash"), variant: "destructive" });
       return;
     }
-    entryMutation.mutate({ mealType, cash });
+    if (cash > 0 && !paymentMethod) {
+      toast({ title: tr("selectPaymentMethod"), variant: "destructive" });
+      return;
+    }
+    entryMutation.mutate({ mealType, cash, method: paymentMethod });
   };
   const onCodeChange = (value: string) => {
     setDinerCode(value);
@@ -218,8 +266,12 @@ export default function MealRegisterPage() {
     setDinerCode("");
     setSelectedEmployeeId(null);
   };
-  const applyAction = (entry: RegisterEntry, action: "settle" | "add_lunch_20" | "add_lunch_due") => {
-    actionMutation.mutate({ id: entry.id, action });
+  const applyAction = (entry: RegisterEntry, action: EntryAction) => {
+    if (action === "add_lunch_due") actionMutation.mutate({ id: entry.id, action });
+    else {
+      setDuplicate(null);
+      setPendingAction({ entry, action });
+    }
   };
 
   const exportExcel = async () => {
@@ -237,18 +289,29 @@ export default function MealRegisterPage() {
         ["Permanent Net", "", permanentStats.net],
         ["Third Party Meals", thirdPartyStats.breakfastCount + thirdPartyStats.lunchCount, thirdPartyStats.amount],
         ["Grand Net", "", permanentStats.net + thirdPartyStats.amount],
+        [],
+        ["Payment method", "Permanent", "Third Party", "Total"],
+        ...(["cash", "online", "unknown"] as const).map((method) => [
+          method === "unknown" ? tr("unknownPayment") : tr(method),
+          permanentPayments[method], thirdPartyPayments[method], permanentPayments[method] + thirdPartyPayments[method],
+        ]),
       ]);
       const register = workbook.addWorksheet("Register");
-      register.addRow(["#", "Employee ID", "Employee Name", "Meal", "BF ₹", "Lunch ₹", "Morning Cash", "Due", "Return", "Lunch Cash", "Net", "Status"]);
+      register.addRow(["#", "Employee ID", "Employee Name", "Meal", "BF ₹", "Lunch ₹", "Morning", "Due", "Return", "Lunch", "Net", "Cash", "Online", "Unknown", "Status"]);
       entries.slice().reverse().forEach((entry, index) => {
         const ev = evaluateEntry(entry);
+        const payments = calculatePaymentTotals([{ net: ev.netPaid, payments: entry.payments ?? [] }]);
         register.addRow([index + 1, entry.dinerCode, entry.dinerName, entry.mealType, ev.bfPaidAmt, ev.lunchPaidAmt,
-          entry.morningCash, entry.originalDue, entry.originalReturn, entry.lunchCash, ev.netPaid, ev.statusLabel]);
+          entry.morningCash, entry.originalDue, entry.originalReturn, entry.lunchCash, ev.netPaid, payments.cash, payments.online, payments.unknown, ev.statusLabel]);
       });
       const thirdParty = workbook.addWorksheet("Third Party");
-      thirdParty.addRow(["Meal", "Rate", "Count", "Amount"]);
+      thirdParty.addRow(["Meal", "Rate", "Count", "Amount", "Cash", "Online", "Unknown"]);
       (Object.keys(TP_MEAL_CATALOG) as TpMealCode[]).forEach((code) => {
-        thirdParty.addRow([TP_MEAL_CATALOG[code].label, TP_MEAL_CATALOG[code].price, thirdPartyStats.totals[code].qty, thirdPartyStats.totals[code].amount]);
+        const payments = calculatePaymentTotals(tpEntries.filter((entry) => entry.mealCode === code).map((entry) => ({
+          net: Number(entry.totalAmount),
+          payments: [{ paymentMethod: entry.paymentMethod, amount: Number(entry.totalAmount) }],
+        })));
+        thirdParty.addRow([TP_MEAL_CATALOG[code].label, TP_MEAL_CATALOG[code].price, thirdPartyStats.totals[code].qty, thirdPartyStats.totals[code].amount, payments.cash, payments.online, payments.unknown]);
       });
       const buffer = await workbook.xlsx.writeBuffer();
       const clientFilePart = selectedClient.replace(/[^A-Za-z0-9_-]+/g, "_");
@@ -265,9 +328,11 @@ export default function MealRegisterPage() {
       doc.text(`Daily Canteen Register — ${selectedClient} — ${date} (${weekdayName})`, 12, 14);
       doc.setFontSize(9);
       doc.text(`Permanent net ${formatMoney(permanentStats.net)} · Third party ${formatMoney(thirdPartyStats.amount)} · Grand net ${formatMoney(permanentStats.net + thirdPartyStats.amount)}`, 12, 21);
+      doc.text(`Permanent: ${paymentBreakdown(permanentPayments)}`, 12, 26);
+      doc.text(`Third party: ${paymentBreakdown(thirdPartyPayments)}`, 12, 31);
       const rows = entries.slice().reverse();
-      let y = 30;
-      const headings = ["#", "Code", "Name", "Meal", "BF", "Lunch", "Morning", "Due", "Return", "Lunch cash", "Net", "Status"];
+      let y = 40;
+      const headings = ["#", "Code", "Name", "Meal", "BF", "Lunch", "Morning", "Due", "Return", "Lunch", "Net", "Status"];
       const widths = [9, 22, 38, 17, 15, 15, 19, 17, 17, 19, 17, 52];
       let x = 10;
       headings.forEach((heading, index) => {
@@ -299,12 +364,57 @@ export default function MealRegisterPage() {
         const labelKey = { TP_BF: "tpBreakfast", TP_VEG: "tpVegLunch", TP_EGG: "tpEggLunch", TP_FISH: "tpFishLunch", TP_CHICKEN: "tpChickenLunch", TP_OUTSIDE: "tpOutsideLunch" }[code] as Parameters<typeof tr>[0];
         const meal = TP_MEAL_CATALOG[code];
         const total = thirdPartyStats.totals[code];
-        doc.text(`${tr(labelKey)} · ${tr("cash")} ${formatMoney(meal.price)} · ${tr("count")} ${total.qty} · ${tr("netCollection")} ${formatMoney(total.amount)}`, 12, y);
+        doc.text(`${tr(labelKey)} · ${tr("rate")} ${formatMoney(meal.price)} · ${tr("count")} ${total.qty} · ${tr("netCollection")} ${formatMoney(total.amount)}`, 12, y);
         y += 5;
       });
       doc.save(`Canteen_Register_${date}.pdf`);
     } catch (error) {
       toast({ title: tr("exportPdf"), description: error instanceof Error ? error.message : undefined, variant: "destructive" });
+    }
+  };
+  const exportPaymentReport = async (format: "excel" | "pdf") => {
+    const report = paymentReportQuery.data;
+    if (!report) return;
+    const title = `${reportPeriod === "month" ? tr("monthlyReport") : tr("yearlyReport")} ${tr("paymentReport")} · ${reportPeriod === "month" ? reportDate.slice(0, 7) : reportDate.slice(0, 4)}`;
+    const rows = [...report.rows, { period: tr("reportTotal"), ...report.totals }];
+    try {
+      if (format === "excel") {
+        const ExcelJS = (await import("exceljs")).default;
+        const workbook = new ExcelJS.Workbook();
+        const sheet = workbook.addWorksheet("Payment Report");
+        sheet.addRow([title, selectedClient]);
+        sheet.addRow([tr("reportPeriod"), "Permanent Cash", "Permanent Online", "Permanent Unknown", "Third Party Cash", "Third Party Online", "Third Party Unknown", tr("reportTotal")]);
+        rows.forEach((row) => sheet.addRow([
+          row.period, row.permanent.cash, row.permanent.online, row.permanent.unknown,
+          row.thirdParty.cash, row.thirdParty.online, row.thirdParty.unknown,
+          row.permanent.cash + row.permanent.online + row.permanent.unknown + row.thirdParty.cash + row.thirdParty.online + row.thirdParty.unknown,
+        ]));
+        const buffer = await workbook.xlsx.writeBuffer();
+        downloadBlob(new Blob([new Uint8Array(buffer)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `Payment_Report_${reportDate}.xlsx`);
+      } else {
+        const { jsPDF } = await import("jspdf");
+        const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+        doc.setFontSize(12);
+        doc.text(title, 10, 12);
+        doc.setFontSize(9);
+        doc.text(selectedClient, 10, 18);
+        let y = 27;
+        const headings = ["Period", "Perm Cash", "Perm Online", "Perm Unknown", "TP Cash", "TP Online", "TP Unknown", "Total"];
+        const x = [10, 44, 78, 114, 152, 184, 218, 255];
+        const header = () => headings.forEach((heading, index) => doc.text(heading, x[index], y));
+        header();
+        y += 6;
+        rows.forEach((row) => {
+          if (y > 195) { doc.addPage(); y = 12; header(); y += 6; }
+          const cells = [row.period, row.permanent.cash, row.permanent.online, row.permanent.unknown, row.thirdParty.cash, row.thirdParty.online, row.thirdParty.unknown,
+            row.permanent.cash + row.permanent.online + row.permanent.unknown + row.thirdParty.cash + row.thirdParty.online + row.thirdParty.unknown];
+          cells.forEach((cell, index) => doc.text(typeof cell === "number" ? cell.toFixed(2) : cell, x[index], y));
+          y += 6;
+        });
+        doc.save(`Payment_Report_${reportDate}.pdf`);
+      }
+    } catch (error) {
+      toast({ title: tr(format === "excel" ? "exportExcel" : "exportPdf"), description: error instanceof Error ? error.message : undefined, variant: "destructive" });
     }
   };
   const importLegacy = async (file?: File) => {
@@ -405,10 +515,11 @@ export default function MealRegisterPage() {
               <div className="space-y-1"><Label htmlFor="quick-diner-name">{tr("employeeName")}</Label><Input id="quick-diner-name" value={employeeNameSearch} onChange={(event) => onEmployeeNameSearchChange(event.target.value)} placeholder={tr("searchDiners")} autoComplete="off" className="md:text-base" /></div>
               <div className="flex items-end gap-2">
                 <div className="min-w-0 flex-1 space-y-1"><Label htmlFor="custom-meal">{tr("mealType")}</Label><select id="custom-meal" value={customMeal} onChange={(event) => setCustomMeal(event.target.value as MealType)} className="h-10 w-full rounded-md border bg-background px-3 text-sm">{MEAL_TYPES.map((type) => <option key={type} value={type}>{type === "BF" ? `${tr("breakfast")} ₹5` : type === "Lunch" ? `${tr("lunch")} ₹20` : `${tr("bothMeals")} ₹25`}</option>)}</select></div>
-                <div className="w-24 space-y-1"><Label htmlFor="custom-cash">{tr("cash")}</Label><Input id="custom-cash" inputMode="decimal" type="number" min="0" max="100000" value={customCash} onChange={(event) => setCustomCash(event.target.value)} /></div>
-                <Button disabled={!selectedClient || entryMutation.isPending || customCash === ""} onClick={() => { addEntry(customMeal, Number(customCash)); setCustomCash(""); }}>{tr("addEntry")}</Button>
+                <div className="w-24 space-y-1"><Label htmlFor="custom-cash">{tr("paymentAmount")}</Label><Input id="custom-cash" inputMode="decimal" type="number" min="0" max="100000" value={customCash} onChange={(event) => setCustomCash(event.target.value)} /></div>
+                <Button disabled={!selectedClient || entryMutation.isPending || customCash === ""} onClick={() => addEntry(customMeal, Number(customCash))}>{tr("addEntry")}</Button>
               </div>
             </div>
+            <PaymentButtons value={paymentMethod} onChange={setPaymentMethod} />
             <div className="space-y-1.5">
               <p className="text-[11px] font-bold uppercase text-slate-600">2. {tr("oneTapEntry")}</p>
               <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
@@ -428,7 +539,7 @@ export default function MealRegisterPage() {
               </div>
               <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                 {[50, 100, 200, 500].map((cash) => (
-                  <Button key={cash} type="button" disabled={!selectedClient || entryMutation.isPending} variant="outline" className="h-auto min-h-11 justify-between gap-1 rounded-xl border-rose-400 bg-rose-50 px-2.5 py-1.5 text-rose-950 hover:bg-rose-100" onClick={() => addEntry("Both", cash)}>
+                  <Button key={cash} type="button" disabled={!selectedClient || entryMutation.isPending || paymentMethod === "online"} variant="outline" className="h-auto min-h-11 justify-between gap-1 rounded-xl border-rose-400 bg-rose-50 px-2.5 py-1.5 text-rose-950 hover:bg-rose-100" onClick={() => addEntry("Both", cash)}>
                     <span className="text-xs font-extrabold">💵 {tr("note")} ₹{cash}</span>
                     <span className="rounded border border-rose-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-rose-700">{tr("changeReturn")} ₹{cash - 25}</span>
                   </Button>
@@ -453,7 +564,7 @@ export default function MealRegisterPage() {
                 <thead><tr className="border-b bg-slate-100 text-left text-[11px] font-bold uppercase text-slate-700">
                   <th className="p-2">#</th><th className="p-2">{tr("employeeId")}</th><th className="p-2">{tr("employeeName")}</th><th className="p-2">{tr("mealType")}</th>
                   <th className="p-2 text-right">BF ₹</th><th className="p-2 text-right">L. ₹</th><th className="p-2 text-right">Morn</th><th className="p-2 text-right">{tr("due")}</th>
-                  <th className="p-2 text-right">{tr("returnStat")}</th><th className="p-2 text-right">{tr("lunch")}</th><th className="p-2 text-right">Net</th><th className="p-2">{tr("status")}</th><th className="no-print p-2">{tr("actions")}</th>
+                  <th className="p-2 text-right">{tr("returnStat")}</th><th className="p-2 text-right">{tr("lunch")}</th><th className="p-2 text-right">Net</th><th className="p-2">{tr("paymentMethod")}</th><th className="p-2">{tr("status")}</th><th className="no-print p-2">{tr("actions")}</th>
                 </tr></thead>
                 <tbody>
                   {filteredEntries.map((entry, index) => {
@@ -465,6 +576,7 @@ export default function MealRegisterPage() {
                       <td className="p-2 text-right">{entry.originalDue ? <span className={entry.dueSettled ? "line-through text-muted-foreground" : "font-bold text-amber-700"}>{formatMoney(entry.originalDue)}</span> : "—"}</td>
                       <td className="p-2 text-right">{entry.originalReturn ? <span className={entry.returnSettled ? "line-through text-muted-foreground" : "font-bold text-rose-700"}>{formatMoney(entry.originalReturn)}</span> : "—"}</td>
                       <td className="p-2 text-right">{formatMoney(entry.lunchCash)}</td><td className="p-2 text-right font-bold">{formatMoney(ev.netPaid)}</td>
+                      <td className="p-2">{paymentBreakdown(calculatePaymentTotals([{ net: ev.netPaid, payments: entry.payments ?? [] }]))}</td>
                       <td className="p-2">{ev.statusLabel}</td>
                       <td className="no-print p-2"><div className="flex flex-wrap gap-1">
                         {(ev.activeDue > 0 || ev.activeReturn > 0 || (entry.mealType === "BF" && entry.originalDue === 0)) &&
@@ -473,7 +585,7 @@ export default function MealRegisterPage() {
                       </div></td>
                     </tr>;
                   })}
-                  {!filteredEntries.length && <tr><td colSpan={13} className="p-8 text-center text-muted-foreground">{tr("noEntries")}</td></tr>}
+                  {!filteredEntries.length && <tr><td colSpan={14} className="p-8 text-center text-muted-foreground">{tr("noEntries")}</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -492,20 +604,24 @@ export default function MealRegisterPage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
+            <PaymentButtons value={tpPaymentMethod} onChange={setTpPaymentMethod} />
             <div className="no-print grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {(Object.values(TP_MEAL_CATALOG)).map((meal) => {
                 const available = (meal.days as readonly number[]).includes(weekday);
                 const isHidden = !available && !showAllMenu && meal.category === "LUNCH";
                 if (isHidden) return null;
                 const labelKey = { TP_BF: "tpBreakfast", TP_VEG: "tpVegLunch", TP_EGG: "tpEggLunch", TP_FISH: "tpFishLunch", TP_CHICKEN: "tpChickenLunch", TP_OUTSIDE: "tpOutsideLunch" }[meal.code] as Parameters<typeof tr>[0];
-                return <Button key={meal.code} variant="outline" disabled={!selectedClient || !available || tpAddMutation.isPending} className={`h-auto min-h-16 justify-between whitespace-normal border-purple-200 bg-white text-left hover:bg-purple-50 ${meal.code === "TP_BF" ? "border-emerald-300 bg-emerald-50 hover:bg-emerald-100" : ""}`} onClick={() => tpAddMutation.mutate({ mealCode: meal.code as TpMealCode, qty: tapQty })}>
+                return <Button key={meal.code} variant="outline" disabled={!selectedClient || !available || tpAddMutation.isPending} className={`h-auto min-h-16 justify-between whitespace-normal border-purple-200 bg-white text-left hover:bg-purple-50 ${meal.code === "TP_BF" ? "border-emerald-300 bg-emerald-50 hover:bg-emerald-100" : ""}`} onClick={() => {
+                  if (!tpPaymentMethod) toast({ title: tr("selectPaymentMethod"), variant: "destructive" });
+                  else tpAddMutation.mutate({ mealCode: meal.code as TpMealCode, qty: tapQty, method: tpPaymentMethod });
+                }}>
                   <span>{tr(labelKey)} · ₹{meal.price}{!available ? ` · ${tr("notAvailable")}` : ""}</span><span className="font-bold">+{tapQty} ({formatMoney(tapQty * meal.price)})</span>
                 </Button>;
               })}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[460px] text-sm">
-                <thead><tr className="border-b bg-purple-900 text-left text-[11px] font-bold text-white"><th className="p-2">{tr("thirdParty")}</th><th className="p-2 text-right">{tr("cash")}</th><th className="p-2 text-right">{tr("count")}</th><th className="p-2 text-right">{tr("netCollection")}</th></tr></thead>
+                <thead><tr className="border-b bg-purple-900 text-left text-[11px] font-bold text-white"><th className="p-2">{tr("thirdParty")}</th><th className="p-2 text-right">{tr("rate")}</th><th className="p-2 text-right">{tr("count")}</th><th className="p-2 text-right">{tr("netCollection")}</th></tr></thead>
                 <tbody>{(Object.keys(TP_MEAL_CATALOG) as TpMealCode[]).map((code) => {
                   const labelKey = { TP_BF: "tpBreakfast", TP_VEG: "tpVegLunch", TP_EGG: "tpEggLunch", TP_FISH: "tpFishLunch", TP_CHICKEN: "tpChickenLunch", TP_OUTSIDE: "tpOutsideLunch" }[code] as Parameters<typeof tr>[0];
                   return <tr key={code} className="border-b last:border-0"><td className="p-2">{tr(labelKey)}</td><td className="p-2 text-right">{formatMoney(TP_MEAL_CATALOG[code].price)}</td><td className="p-2 text-right">{thirdPartyStats.totals[code].qty}</td><td className="p-2 text-right">{formatMoney(thirdPartyStats.totals[code].amount)}</td></tr>;
@@ -514,7 +630,7 @@ export default function MealRegisterPage() {
             </div>
             <div className="no-print flex flex-wrap gap-2 border-t pt-3">
               {tpEntries.map((entry) => <span key={entry.id} className="inline-flex items-center gap-2 rounded-md border border-purple-200 bg-purple-50 px-2 py-1 text-xs">
-                {TP_MEAL_CATALOG[entry.mealCode].shortLabel} ×{entry.qty} · {formatMoney(Number(entry.totalAmount))}
+                {TP_MEAL_CATALOG[entry.mealCode].shortLabel} ×{entry.qty} · {formatMoney(Number(entry.totalAmount))} · {entry.paymentMethod ? tr(entry.paymentMethod) : tr("unknownPayment")}
                 <button aria-label={tr("confirmDelete")} onClick={() => tpDeleteMutation.mutate(entry.id)} className="font-bold text-destructive">×</button>
               </span>)}
               {!tpEntries.length && <span className="text-sm text-muted-foreground">{tr("noEntries")}</span>}
@@ -535,8 +651,40 @@ export default function MealRegisterPage() {
                 <tr className="border-b"><td className="p-2 font-semibold">{tr("breakfastStat")}</td><td className="p-2 text-right">{permanentStats.bfCount} · {formatMoney(permanentStats.bfAmount)}</td><td className="p-2 text-right">{thirdPartyStats.breakfastCount} · {formatMoney(thirdPartyStats.totals.TP_BF.amount)}</td><td className="bg-emerald-50 p-2 text-right font-bold">{permanentStats.bfCount + thirdPartyStats.breakfastCount} · {formatMoney(permanentStats.bfAmount + thirdPartyStats.totals.TP_BF.amount)}</td></tr>
                 <tr className="border-b"><td className="p-2 font-semibold">{tr("lunchStat")}</td><td className="p-2 text-right">{permanentStats.lunchCount} · {formatMoney(permanentStats.lunchAmount)}</td><td className="p-2 text-right">{thirdPartyStats.lunchCount} · {formatMoney(thirdPartyStats.amount - thirdPartyStats.totals.TP_BF.amount)}</td><td className="bg-emerald-50 p-2 text-right font-bold">{permanentStats.lunchCount + thirdPartyStats.lunchCount} · {formatMoney(permanentStats.lunchAmount + thirdPartyStats.amount - thirdPartyStats.totals.TP_BF.amount)}</td></tr>
                 <tr className="bg-slate-100 font-extrabold"><td className="p-2">{tr("netCollection")}</td><td className="p-2 text-right">{formatMoney(permanentStats.net)}</td><td className="p-2 text-right">{formatMoney(thirdPartyStats.amount)}</td><td className="bg-emerald-100 p-2 text-right">{formatMoney(permanentStats.net + thirdPartyStats.amount)}</td></tr>
+                {(["cash", "online", "unknown"] as const).map((method) => <tr key={method} className="border-t"><td className="p-2 font-semibold">{method === "unknown" ? tr("unknownPayment") : tr(method)}</td><td className="p-2 text-right">{formatMoney(permanentPayments[method])}</td><td className="p-2 text-right">{formatMoney(thirdPartyPayments[method])}</td><td className="bg-emerald-50 p-2 text-right">{formatMoney(permanentPayments[method] + thirdPartyPayments[method])}</td></tr>)}
               </tbody>
             </table>
+          </CardContent>
+        </Card>
+        <Card className="overflow-hidden border border-slate-300 shadow-sm">
+          <CardHeader className="flex flex-col gap-3 bg-slate-900 p-3 text-white">
+            <CardTitle className="text-sm font-extrabold uppercase">{tr("paymentReport")}</CardTitle>
+            <div className="no-print flex flex-wrap items-end gap-2">
+              {(["month", "year"] as const).map((period) => <Button key={period} type="button" size="sm" variant={reportPeriod === period ? "default" : "outline"} aria-pressed={reportPeriod === period} className={reportPeriod === period ? "" : "text-slate-900"} onClick={() => setReportPeriod(period)}>{tr(period === "month" ? "monthlyReport" : "yearlyReport")}</Button>)}
+              <div className="space-y-1"><Label htmlFor="payment-report-date" className="text-xs">{tr("reportDate")}</Label><Input id="payment-report-date" type="date" value={reportDate} onChange={(event) => setReportDate(event.target.value)} className="h-9 bg-white text-slate-900" /></div>
+              <Button type="button" size="sm" disabled={!paymentReportQuery.data || paymentReportQuery.isFetching || paymentReportQuery.isError} onClick={() => void exportPaymentReport("excel")}><Download className="mr-1 h-4 w-4" />{tr("exportExcel")}</Button>
+              <Button type="button" size="sm" disabled={!paymentReportQuery.data || paymentReportQuery.isFetching || paymentReportQuery.isError} onClick={() => void exportPaymentReport("pdf")}><Download className="mr-1 h-4 w-4" />{tr("exportPdf")}</Button>
+            </div>
+            <p className="text-xs">{selectedClient} · {reportPeriod === "month" ? reportDate.slice(0, 7) : reportDate.slice(0, 4)}</p>
+            <p className="text-xs text-slate-300">{tr("reportDateNote")}</p>
+          </CardHeader>
+          <CardContent className="overflow-x-auto p-0">
+            {!selectedClient || !reportDate ? <p className="p-3 text-sm">{!selectedClient ? tr("clientRequired") : tr("reportDate")}</p> :
+              paymentReportQuery.isLoading ? <p className="p-3 text-sm" role="status">{tr("reportLoading")}</p> :
+              paymentReportQuery.isError ? <p className="p-3 text-sm text-destructive" role="alert">{tr("reportError")}: {paymentReportQuery.error.message}</p> :
+              paymentReportQuery.data && <table className="w-full min-w-[780px] text-xs">
+                <thead className="bg-slate-100 text-slate-700">
+                  <tr><th rowSpan={2} className="p-2 text-left">{tr("reportPeriod")}</th><th colSpan={3} className="p-2 text-center">{tr("permanent")}</th><th colSpan={3} className="p-2 text-center">{tr("thirdParty")}</th><th rowSpan={2} className="p-2 text-right">{tr("reportTotal")}</th></tr>
+                  <tr>{(["cash", "online", "unknown", "cash", "online", "unknown"] as const).map((method, index) => <th key={`${method}-${index}`} className="p-2 text-right">{method === "unknown" ? tr("unknownPayment") : tr(method)}</th>)}</tr>
+                </thead>
+                <tbody>
+                  {[...paymentReportQuery.data.rows, { period: tr("reportTotal"), ...paymentReportQuery.data.totals }].map((row, index) => <tr key={`${row.period}-${index}`} className="border-t">
+                    <td className="p-2 font-semibold">{row.period}</td>
+                    {([row.permanent.cash, row.permanent.online, row.permanent.unknown, row.thirdParty.cash, row.thirdParty.online, row.thirdParty.unknown] as const).map((amount, column) => <td key={column} className="p-2 text-right">{formatMoney(amount)}</td>)}
+                    <td className="bg-emerald-50 p-2 text-right font-bold">{formatMoney(row.permanent.cash + row.permanent.online + row.permanent.unknown + row.thirdParty.cash + row.thirdParty.online + row.thirdParty.unknown)}</td>
+                  </tr>)}
+                </tbody>
+              </table>}
           </CardContent>
         </Card>
       </div>
@@ -549,7 +697,7 @@ export default function MealRegisterPage() {
             return <div className="space-y-3">
               <div className="grid grid-cols-3 gap-2 rounded-lg bg-muted p-3 text-center text-sm">
                 <div><span className="text-muted-foreground">{tr("mealType")}</span><p className="font-semibold">{duplicate.mealType}</p></div>
-                <div><span className="text-muted-foreground">{tr("cash")}</span><p className="font-semibold">{formatMoney(duplicate.morningCash + duplicate.lunchCash)}</p></div>
+                <div><span className="text-muted-foreground">{tr("paymentAmount")}</span><p className="font-semibold">{formatMoney(duplicate.morningCash + duplicate.lunchCash)}</p></div>
                 <div><span className="text-muted-foreground">{tr("due")}</span><p className="font-semibold">{formatMoney(ev.activeDue || ev.activeReturn)}</p></div>
               </div>
               {ev.activeDue > 0 && <Button className="w-full" onClick={() => applyAction(duplicate, "settle")}>{tr("settle")} · {formatMoney(duplicate.mealType === "BF" ? duplicate.originalDue + 20 : duplicate.originalDue)}</Button>}
@@ -563,6 +711,15 @@ export default function MealRegisterPage() {
             </div>;
           })()}
           <DialogFooter><Button variant="outline" onClick={() => setDuplicate(null)}>{tr("cancel")}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!pendingAction} onOpenChange={(open) => { if (!open && !actionMutation.isPending) setPendingAction(null); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>{tr("paymentMethod")}</DialogTitle><DialogDescription>{tr("selectPaymentMethod")}</DialogDescription></DialogHeader>
+          <div className="flex gap-2">
+            {(["cash", "online"] as const).map((method) => <Button key={method} type="button" disabled={actionMutation.isPending} onClick={() => pendingAction && actionMutation.mutate({ id: pendingAction.entry.id, action: pendingAction.action, method })}>{tr(method)}</Button>)}
+          </div>
         </DialogContent>
       </Dialog>
 

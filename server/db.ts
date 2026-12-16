@@ -618,6 +618,34 @@ async function initPool(): Promise<void> {
     );
     if (!columns.length) await pool.execute(`ALTER TABLE meal_diners ADD COLUMN ${column} ${definition}`);
   }
+  for (const [table, column, definition] of [
+    ["meal_register_entries", "payment_method", "VARCHAR(10) NULL"],
+    ["meal_register_entries", "initial_payment_amount", "DECIMAL(10,2) NULL"],
+    ["meal_register_tp_entries", "payment_method", "VARCHAR(10) NULL"],
+  ]) {
+    const [columns]: any = await pool.query(
+      "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+      [table, column],
+    );
+    if (!columns.length) {
+      try {
+        await pool.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+      } catch (error: any) {
+        if (error?.code !== "ER_DUP_FIELDNAME") throw error;
+      }
+    }
+  }
+  await pool.execute(`CREATE TABLE IF NOT EXISTS meal_register_payment_transactions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    entry_id INT NOT NULL,
+    client_name VARCHAR(255) NOT NULL,
+    action VARCHAR(20) NOT NULL,
+    kind VARCHAR(10) NOT NULL,
+    amount DECIMAL(10,2) NOT NULL,
+    payment_method VARCHAR(10) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_meal_payment_entry (client_name, entry_id, id)
+  )`);
   await pool.execute(`CREATE TABLE IF NOT EXISTS daily_entry_locks (
     form_name VARCHAR(80) NOT NULL,
     entry_date DATE NOT NULL,
