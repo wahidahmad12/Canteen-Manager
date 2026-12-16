@@ -601,6 +601,8 @@ export const mealRegisterEntries = mysqlTable("meal_register_entries", {
   dinerCode: varchar("diner_code", { length: 30 }).notNull(),
   dinerName: varchar("diner_name", { length: 255 }).notNull().default(""),
   mealType: varchar("meal_type", { length: 10 }).notNull(),
+  paymentMethod: varchar("payment_method", { length: 10 }).$type<"cash" | "online" | null>(),
+  initialPaymentAmount: decimal("initial_payment_amount", { precision: 10, scale: 2 }),
   morningCash: decimal("morning_cash", { precision: 10, scale: 2 }).notNull().default("0"),
   lunchCash: decimal("lunch_cash", { precision: 10, scale: 2 }).notNull().default("0"),
   originalDue: decimal("original_due", { precision: 10, scale: 2 }).notNull().default("0"),
@@ -624,11 +626,25 @@ export const mealRegisterTpEntries = mysqlTable("meal_register_tp_entries", {
   qty: int("qty").notNull(),
   unitPrice: decimal("unit_price", { precision: 10, scale: 2 }).notNull(),
   totalAmount: decimal("total_amount", { precision: 10, scale: 2 }).notNull(),
+  paymentMethod: varchar("payment_method", { length: 10 }).$type<"cash" | "online" | null>(),
   legacyUid: bigint("legacy_uid", { mode: "number" }),
   createdBy: int("created_by"),
   createdAt: timestamp("created_at").defaultNow(),
 }, (table) => ({
   entryDate: index("idx_meal_tp_date").on(table.entryDate),
+}));
+
+export const mealRegisterPaymentTransactions = mysqlTable("meal_register_payment_transactions", {
+  id: int("id").autoincrement().primaryKey(),
+  entryId: int("entry_id").notNull(),
+  clientName: varchar("client_name", { length: 255 }).notNull(),
+  action: varchar("action", { length: 20 }).notNull(),
+  kind: varchar("kind", { length: 10 }).$type<"payment" | "return">().notNull(),
+  amount: decimal("amount", { precision: 10, scale: 2 }).notNull(),
+  paymentMethod: varchar("payment_method", { length: 10 }).$type<"cash" | "online" | null>(),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => ({
+  entry: index("idx_meal_payment_entry").on(table.clientName, table.entryId, table.id),
 }));
 
 // Admin settings for access control

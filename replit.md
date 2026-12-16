@@ -28,6 +28,7 @@ Letterhead: Whenever printing or generating any letter/document that needs a let
   - Vendor Payment Report with filtering, grouping, and export options (PDF/Excel).
   - Comprehensive Employee Management: CRUD for Employee Master, Muster Roll (attendance tracking with Excel export), Salary Register (auto-generated, Excel export), Wage Slips (printable).
   - Canteen Employee Master: Download the Excel template or export all employees for the selected client. Import updates matching employee IDs and creates new ones; blank Active values mean Active, and nonblank Company values must exist in Client Names. Permanent register lookup accepts current or old IDs and their last four digits, requiring a selection for multiple matches.
+  - Canteen Register: Choose Cash or Online for permanent and third-party payments and for later collections or refunds. The daily summary and downloadable monthly/yearly payment reports separate methods by meal entry date; historical payments without a recorded method appear as Unknown.
   - Government Labour Forms: Registers for Fines (XXI), Advances (XXII), Overtime (XXIII), Damage/Loss (XX), Workmen Register (XIII), Employment Card (XIV), Service Certificate (XV), Bonus Returns (Form C & D), Half-Yearly Return (Form XXIV), Register of Leave With Wages (Form No. 15).
   - EPFO & ESIC Excel exports with client and month/year filters.
   - Letterhead Letters: Compose and save letters with auto-generated reference numbers.

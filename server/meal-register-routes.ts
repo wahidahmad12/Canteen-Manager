@@ -28,6 +28,7 @@ const codeSchema = z.string().trim().transform(normalizeDinerCode).pipe(z.string
 const oldCodeSchema = z.union([z.literal(""), codeSchema]);
 const mealTypeSchema = z.enum(MEAL_TYPES);
 const cashSchema = z.number().finite().min(0).max(100000);
+const paymentMethodSchema = z.enum(["cash", "online"]).nullable().optional();
 const dinerFields = {
   dinerCode: codeSchema,
   oldEmployeeId: oldCodeSchema.default(""),
@@ -62,12 +63,14 @@ const entrySchema = z.object({
   dinerCode: codeSchema,
   mealType: mealTypeSchema,
   cash: cashSchema,
+  paymentMethod: paymentMethodSchema,
 });
-const actionSchema = z.object({ action: z.enum(["settle", "add_lunch_20", "add_lunch_due"]) });
+const actionSchema = z.object({ action: z.enum(["settle", "add_lunch_20", "add_lunch_due"]), paymentMethod: paymentMethodSchema });
 const tpEntrySchema = z.object({
   date: dateSchema,
   mealCode: z.enum(Object.keys(TP_MEAL_CATALOG) as [TpMealCode, ...TpMealCode[]]),
   qty: z.number().int().min(1).max(1000),
+  paymentMethod: paymentMethodSchema,
 });
 
 type LegacyEntry = {
@@ -139,6 +142,43 @@ function serializeMealEntry(row: any) {
     originalReturn: Number(row.originalReturn),
     dueSettled: Number(row.dueSettled) === 1,
     returnSettled: Number(row.returnSettled) === 1,
+    paymentMethod: row.paymentMethod ?? null,
+    initialPaymentAmount: row.initialPaymentAmount == null ? null : Number(row.initialPaymentAmount),
+  };
+}
+
+function serializeTransaction(row: any) {
+  return {
+    id: row.id,
+    action: row.action,
+    kind: row.kind,
+    amount: Number(row.amount),
+    paymentMethod: row.paymentMethod ?? null,
+    createdAt: row.createdAt,
+  };
+}
+
+async function entryTransactions(connection: Pick<Pool, "query"> | PoolConnection, clientName: string, id: number) {
+  const [rows]: any = await connection.query(
+    `SELECT id, action, kind, amount, payment_method AS paymentMethod, created_at AS createdAt
+     FROM meal_register_payment_transactions WHERE client_name = ? AND entry_id = ? ORDER BY id`,
+    [clientName, id],
+  );
+  return rows.map(serializeTransaction);
+}
+
+function withPayments(entry: ReturnType<typeof serializeMealEntry>, transactions: ReturnType<typeof serializeTransaction>[]) {
+  const knownCents = transactions.reduce((sum, transaction) => sum + Math.round(transaction.amount * 100), 0);
+  const initialCents = entry.initialPaymentAmount == null
+    ? Math.round((entry.morningCash + entry.lunchCash - (entry.returnSettled ? entry.originalReturn : 0)) * 100) - knownCents
+    : Math.round(entry.initialPaymentAmount * 100);
+  return {
+    ...entry,
+    transactions,
+    payments: [
+      ...(initialCents === 0 ? [] : [{ paymentMethod: entry.initialPaymentAmount == null ? null : entry.paymentMethod, amount: initialCents / 100 }]),
+      ...transactions.map(({ paymentMethod, amount }) => ({ paymentMethod, amount })),
+    ],
   };
 }
 
@@ -378,33 +418,152 @@ export function registerMealRegisterRoutes(
     const clientName = res.locals.mealRegisterClientName as string;
     const parsedDate = dateSchema.safeParse(req.query.date);
     if (!parsedDate.success) return res.status(400).json({ message: "A valid date is required" });
+    let connection: PoolConnection | undefined;
     try {
-      const [entries]: any = await pool.query(
+      connection = await pool.getConnection();
+      await connection.beginTransaction();
+      const [entries]: any = await connection.query(
         `SELECT id, DATE_FORMAT(entry_date, '%Y-%m-%d') AS date, diner_code AS dinerCode,
           diner_name AS dinerName, meal_type AS mealType, morning_cash AS morningCash,
           lunch_cash AS lunchCash, original_due AS originalDue, original_return AS originalReturn,
-          due_settled AS dueSettled, return_settled AS returnSettled
+          due_settled AS dueSettled, return_settled AS returnSettled,
+          payment_method AS paymentMethod, initial_payment_amount AS initialPaymentAmount
          FROM meal_register_entries WHERE client_name = ? AND entry_date = ? ORDER BY id DESC`,
         [clientName, parsedDate.data],
       );
-      const [tpEntries]: any = await pool.query(
+      const [tpEntries]: any = await connection.query(
         `SELECT id, DATE_FORMAT(entry_date, '%Y-%m-%d') AS date, meal_code AS mealCode,
-          qty, unit_price AS unitPrice, total_amount AS totalAmount
+          qty, unit_price AS unitPrice, total_amount AS totalAmount, payment_method AS paymentMethod
          FROM meal_register_tp_entries WHERE client_name = ? AND entry_date = ? ORDER BY id DESC`,
         [clientName, parsedDate.data],
       );
-      res.json({
-        entries: entries.map(serializeMealEntry),
-        tpEntries: tpEntries.map((entry: any) => ({
+      const [transactionRows]: any = await connection.query(
+        `SELECT t.id, t.entry_id AS entryId, t.action, t.kind, t.amount,
+          t.payment_method AS paymentMethod, t.created_at AS createdAt
+         FROM meal_register_payment_transactions t
+         JOIN meal_register_entries e ON e.id = t.entry_id AND e.client_name = t.client_name
+         WHERE e.client_name = ? AND e.entry_date = ? ORDER BY t.id`,
+        [clientName, parsedDate.data],
+      );
+      const byEntry = new Map<number, ReturnType<typeof serializeTransaction>[]>();
+      for (const row of transactionRows) {
+        const transactions = byEntry.get(row.entryId) ?? [];
+        transactions.push(serializeTransaction(row));
+        byEntry.set(row.entryId, transactions);
+      }
+      const resultEntries = entries.map((row: any) => withPayments(serializeMealEntry(row), byEntry.get(row.id) ?? []));
+      const resultTpEntries = tpEntries.map((entry: any) => ({
           ...entry,
           qty: Number(entry.qty),
           unitPrice: Number(entry.unitPrice),
           totalAmount: Number(entry.totalAmount),
-        })),
+          paymentMethod: entry.paymentMethod ?? null,
+        }));
+      const cents = { cash: 0, online: 0, unknown: 0 };
+      const add = (method: string | null, amount: number) => {
+        const key = method === "cash" || method === "online" ? method : "unknown";
+        cents[key] += Math.round(amount * 100);
+      };
+      for (const entry of resultEntries) {
+        for (const payment of entry.payments) add(payment.paymentMethod, payment.amount);
+      }
+      for (const entry of resultTpEntries) add(entry.paymentMethod, entry.totalAmount);
+      await connection.commit();
+      res.json({
+        entries: resultEntries,
+        tpEntries: resultTpEntries,
+        paymentTotals: { cash: cents.cash / 100, online: cents.online / 100, unknown: cents.unknown / 100 },
       });
     } catch (error) {
+      if (connection) await connection.rollback();
       console.error("GET /api/meal-register failed", error);
       res.status(500).json({ message: "Could not load meal register" });
+    } finally {
+      connection?.release();
+    }
+  });
+
+  app.get("/api/meal-register/payment-report", permission, clientScope, async (req, res) => {
+    const parsed = z.object({ period: z.enum(["month", "year"]), date: dateSchema }).safeParse(req.query);
+    if (!parsed.success || Number(parsed.data.date.slice(0, 4)) < 1000) {
+      return res.status(400).json({ message: "A valid period and date are required" });
+    }
+    const { period, date } = parsed.data;
+    const year = Number(date.slice(0, 4));
+    const month = Number(date.slice(5, 7));
+    const start = period === "year" ? `${year}-01-01` : `${year}-${String(month).padStart(2, "0")}-01`;
+    const nextYear = period === "year" || month === 12 ? year + 1 : year;
+    const nextMonth = period === "year" || month === 12 ? 1 : month + 1;
+    // DATE values at the maximum supported year still compare below this datetime.
+    const end = nextYear > 9999 ? "9999-12-31 23:59:59" : `${nextYear}-${String(nextMonth).padStart(2, "0")}-01`;
+    const format = period === "month" ? "%Y-%m-%d" : "%Y-%m";
+    const clientName = res.locals.mealRegisterClientName as string;
+    let connection: PoolConnection | undefined;
+    try {
+      connection = await pool.getConnection();
+      await connection.beginTransaction();
+      const [initialRows]: any = await connection.query(
+        `SELECT DATE_FORMAT(entry_date, ?) AS periodKey, payment_method AS paymentMethod, initial_payment_amount IS NULL AS legacy,
+          SUM(CASE WHEN initial_payment_amount IS NULL THEN morning_cash + lunch_cash -
+            CASE WHEN return_settled = 1 THEN original_return ELSE 0 END
+            ELSE initial_payment_amount END) AS amount
+         FROM meal_register_entries WHERE client_name = ? AND entry_date >= ? AND entry_date < ?
+         GROUP BY periodKey, payment_method, initial_payment_amount IS NULL`,
+        [format, clientName, start, end],
+      );
+      const [transactionRows]: any = await connection.query(
+        `SELECT DATE_FORMAT(e.entry_date, ?) AS periodKey, t.payment_method AS paymentMethod, e.initial_payment_amount IS NULL AS legacy, SUM(t.amount) AS amount
+         FROM meal_register_payment_transactions t
+         JOIN meal_register_entries e ON e.id = t.entry_id AND e.client_name = t.client_name
+         WHERE e.client_name = ? AND e.entry_date >= ? AND e.entry_date < ?
+         GROUP BY periodKey, t.payment_method, e.initial_payment_amount IS NULL`,
+        [format, clientName, start, end],
+      );
+      const [tpRows]: any = await connection.query(
+        `SELECT DATE_FORMAT(entry_date, ?) AS periodKey, payment_method AS paymentMethod, SUM(total_amount) AS amount
+         FROM meal_register_tp_entries WHERE client_name = ? AND entry_date >= ? AND entry_date < ?
+         GROUP BY periodKey, payment_method`,
+        [format, clientName, start, end],
+      );
+      const empty = () => ({ cash: 0, online: 0, unknown: 0 });
+      const groups = new Map<string, { permanent: ReturnType<typeof empty>; thirdParty: ReturnType<typeof empty> }>();
+      const group = (key: string) => {
+        let value = groups.get(key);
+        if (!value) {
+          value = { permanent: empty(), thirdParty: empty() };
+          groups.set(key, value);
+        }
+        return value;
+      };
+      const add = (totals: ReturnType<typeof empty>, method: unknown, amount: number) => {
+        const key = method === "cash" || method === "online" ? method : "unknown";
+        totals[key] += Math.round(amount * 100);
+      };
+      for (const row of initialRows) add(group(row.periodKey).permanent, Number(row.legacy) ? null : row.paymentMethod, Number(row.amount));
+      for (const row of transactionRows) {
+        const permanent = group(row.periodKey).permanent;
+        add(permanent, row.paymentMethod, Number(row.amount));
+        if (Number(row.legacy)) add(permanent, null, -Number(row.amount));
+      }
+      for (const row of tpRows) add(group(row.periodKey).thirdParty, row.paymentMethod, Number(row.amount));
+      await connection.commit();
+      const toMoney = (totals: ReturnType<typeof empty>) => ({
+        cash: totals.cash / 100, online: totals.online / 100, unknown: totals.unknown / 100,
+      });
+      const totals = { permanent: empty(), thirdParty: empty() };
+      const rows = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => {
+        for (const kind of ["permanent", "thirdParty"] as const) {
+          for (const method of ["cash", "online", "unknown"] as const) totals[kind][method] += value[kind][method];
+        }
+        return { period: key, permanent: toMoney(value.permanent), thirdParty: toMoney(value.thirdParty) };
+      });
+      res.json({ rows, totals: { permanent: toMoney(totals.permanent), thirdParty: toMoney(totals.thirdParty) } });
+    } catch (error) {
+      if (connection) await connection.rollback();
+      console.error("GET /api/meal-register/payment-report failed", error);
+      res.status(500).json({ message: "Could not load payment report" });
+    } finally {
+      connection?.release();
     }
   });
 
@@ -423,32 +582,36 @@ export function registerMealRegisterRoutes(
         `SELECT id, DATE_FORMAT(entry_date, '%Y-%m-%d') AS date, diner_code AS dinerCode,
           diner_name AS dinerName, meal_type AS mealType, morning_cash AS morningCash,
           lunch_cash AS lunchCash, original_due AS originalDue, original_return AS originalReturn,
-          due_settled AS dueSettled, return_settled AS returnSettled
+          due_settled AS dueSettled, return_settled AS returnSettled,
+          payment_method AS paymentMethod, initial_payment_amount AS initialPaymentAmount
          FROM meal_register_entries WHERE client_name = ? AND entry_date = ? AND diner_code = ? LIMIT 1`,
         [clientName, input.date, input.dinerCode],
       );
-      if (existing.length) return res.status(409).json({ message: "Diner already added for this date", entry: serializeMealEntry(existing[0]) });
+      if (existing.length) return res.status(409).json({ message: "Diner already added for this date", entry: withPayments(serializeMealEntry(existing[0]), await entryTransactions(pool, clientName, existing[0].id)) });
       const entry = createCalculatedEntry(input.dinerCode, diners[0].name, input.mealType, input.cash);
       const [result]: any = await pool.query(
         `INSERT INTO meal_register_entries
           (client_name, entry_date, diner_code, diner_name, meal_type, morning_cash, lunch_cash,
-           original_due, original_return, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           original_due, original_return, payment_method, initial_payment_amount, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [clientName, input.date, entry.dinerCode, entry.dinerName, entry.mealType, entry.morningCash,
-          entry.lunchCash, entry.originalDue, entry.originalReturn, req.session.userId ?? null],
+          entry.lunchCash, entry.originalDue, entry.originalReturn, input.paymentMethod ?? null,
+          entry.morningCash + entry.lunchCash, req.session.userId ?? null],
       );
-      res.status(201).json({ id: result.insertId, date: input.date, ...entry });
+      res.status(201).json(withPayments(serializeMealEntry({ id: result.insertId, date: input.date, ...entry,
+        paymentMethod: input.paymentMethod ?? null, initialPaymentAmount: entry.morningCash + entry.lunchCash }), []));
     } catch (error: any) {
       if (error?.code === "ER_DUP_ENTRY") {
         const [existing]: any = await pool.query(
           `SELECT id, DATE_FORMAT(entry_date, '%Y-%m-%d') AS date, diner_code AS dinerCode,
             diner_name AS dinerName, meal_type AS mealType, morning_cash AS morningCash,
             lunch_cash AS lunchCash, original_due AS originalDue, original_return AS originalReturn,
-            due_settled AS dueSettled, return_settled AS returnSettled
+            due_settled AS dueSettled, return_settled AS returnSettled,
+            payment_method AS paymentMethod, initial_payment_amount AS initialPaymentAmount
            FROM meal_register_entries WHERE client_name = ? AND entry_date = ? AND diner_code = ? LIMIT 1`,
           [clientName, input.date, input.dinerCode],
         );
-        if (existing.length) return res.status(409).json({ message: "Diner already added for this date", entry: serializeMealEntry(existing[0]) });
+        if (existing.length) return res.status(409).json({ message: "Diner already added for this date", entry: withPayments(serializeMealEntry(existing[0]), await entryTransactions(pool, clientName, existing[0].id)) });
       }
       console.error("POST /api/meal-register/entries failed", error);
       res.status(500).json({ message: "Could not save meal entry" });
@@ -461,30 +624,53 @@ export function registerMealRegisterRoutes(
     if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ message: "Invalid entry ID" });
     const input = actionSchema.safeParse(req.body);
     if (!input.success) return res.status(400).json({ message: "Invalid entry action" });
+    let connection: PoolConnection | undefined;
     try {
-      const [rows]: any = await pool.query(
+      connection = await pool.getConnection();
+      await connection.beginTransaction();
+      const [rows]: any = await connection.query(
         `SELECT id, diner_code AS dinerCode, diner_name AS dinerName, meal_type AS mealType,
           morning_cash AS morningCash, lunch_cash AS lunchCash, original_due AS originalDue,
-          original_return AS originalReturn, due_settled AS dueSettled, return_settled AS returnSettled
-         FROM meal_register_entries WHERE id = ? AND client_name = ? LIMIT 1`,
+          original_return AS originalReturn, due_settled AS dueSettled, return_settled AS returnSettled,
+          payment_method AS paymentMethod, initial_payment_amount AS initialPaymentAmount
+         FROM meal_register_entries WHERE id = ? AND client_name = ? LIMIT 1 FOR UPDATE`,
         [id, clientName],
       );
-      if (!rows.length) return res.status(404).json({ message: "Meal entry not found" });
+      if (!rows.length) {
+        await connection.rollback();
+        return res.status(404).json({ message: "Meal entry not found" });
+      }
       const current = asMealEntry(rows[0]);
       const updated = input.data.action === "settle" ? settleEntry(current)
         : input.data.action === "add_lunch_20" ? addLunch20(current)
           : addLunchDue(current);
-      await pool.query(
+      await connection.query(
         `UPDATE meal_register_entries SET meal_type = ?, morning_cash = ?, lunch_cash = ?,
           original_due = ?, original_return = ?, due_settled = ?, return_settled = ?
          WHERE id = ? AND client_name = ?`,
         [updated.mealType, updated.morningCash, updated.lunchCash, updated.originalDue,
           updated.originalReturn, updated.dueSettled ? 1 : 0, updated.returnSettled ? 1 : 0, id, clientName],
       );
-      res.json({ id, ...updated, evaluation: evaluateEntry(updated) });
+      const payment = Math.round((updated.morningCash + updated.lunchCash - current.morningCash - current.lunchCash) * 100) / 100;
+      const returned = !current.returnSettled && updated.returnSettled ? current.originalReturn : 0;
+      if (payment > 0 || returned > 0) {
+        await connection.query(
+          `INSERT INTO meal_register_payment_transactions
+            (entry_id, client_name, action, kind, amount, payment_method)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [id, clientName, input.data.action, returned > 0 ? "return" : "payment",
+            returned > 0 ? -returned : payment, input.data.paymentMethod ?? null],
+        );
+      }
+      const transactions = await entryTransactions(connection, clientName, id);
+      await connection.commit();
+      res.json({ ...withPayments(serializeMealEntry({ ...rows[0], ...updated }), transactions), evaluation: evaluateEntry(updated) });
     } catch (error) {
+      if (connection) await connection.rollback();
       console.error("PATCH /api/meal-register/entries action failed", error);
       res.status(500).json({ message: "Could not update meal entry" });
+    } finally {
+      connection?.release();
     }
   });
 
@@ -492,16 +678,34 @@ export function registerMealRegisterRoutes(
     const clientName = res.locals.mealRegisterClientName as string;
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ message: "Invalid entry ID" });
+    let connection: PoolConnection | undefined;
     try {
-      const [result]: any = await pool.query(
+      connection = await pool.getConnection();
+      await connection.beginTransaction();
+      const [rows]: any = await connection.query(
+        "SELECT id FROM meal_register_entries WHERE id = ? AND client_name = ? LIMIT 1 FOR UPDATE",
+        [id, clientName],
+      );
+      if (!rows.length) {
+        await connection.rollback();
+        return res.status(404).json({ message: "Meal entry not found" });
+      }
+      await connection.query(
+        "DELETE FROM meal_register_payment_transactions WHERE entry_id = ? AND client_name = ?",
+        [id, clientName],
+      );
+      await connection.query(
         "DELETE FROM meal_register_entries WHERE id = ? AND client_name = ?",
         [id, clientName],
       );
-      if (!result.affectedRows) return res.status(404).json({ message: "Meal entry not found" });
+      await connection.commit();
       res.status(204).send();
     } catch (error) {
+      if (connection) await connection.rollback();
       console.error("DELETE /api/meal-register/entries failed", error);
       res.status(500).json({ message: "Could not delete meal entry" });
+    } finally {
+      connection?.release();
     }
   });
 
@@ -517,11 +721,11 @@ export function registerMealRegisterRoutes(
     try {
       const [result]: any = await pool.query(
         `INSERT INTO meal_register_tp_entries
-          (client_name, entry_date, meal_code, qty, unit_price, total_amount, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [clientName, input.date, meal.code, input.qty, meal.price, total, req.session.userId ?? null],
+          (client_name, entry_date, meal_code, qty, unit_price, total_amount, payment_method, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [clientName, input.date, meal.code, input.qty, meal.price, total, input.paymentMethod ?? null, req.session.userId ?? null],
       );
-      res.status(201).json({ id: result.insertId, date: input.date, mealCode: meal.code, qty: input.qty, unitPrice: meal.price, totalAmount: total });
+      res.status(201).json({ id: result.insertId, date: input.date, mealCode: meal.code, qty: input.qty, unitPrice: meal.price, totalAmount: total, paymentMethod: input.paymentMethod ?? null });
     } catch (error) {
       console.error("POST /api/meal-register/tp-entries failed", error);
       res.status(500).json({ message: "Could not save third-party meal" });
