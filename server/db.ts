@@ -543,9 +543,12 @@ async function initPool(): Promise<void> {
       id INT AUTO_INCREMENT PRIMARY KEY,
       client_name VARCHAR(255) NOT NULL DEFAULT '',
       diner_code VARCHAR(30) NOT NULL,
+      old_employee_id VARCHAR(30) NOT NULL DEFAULT '',
       name VARCHAR(255) NOT NULL DEFAULT '',
       company_name VARCHAR(255) NOT NULL DEFAULT '',
       department VARCHAR(255) NOT NULL DEFAULT '',
+      shift_name VARCHAR(255) NOT NULL DEFAULT '',
+      food_preference VARCHAR(255) NOT NULL DEFAULT '',
       designation VARCHAR(255) NOT NULL DEFAULT '',
       mobile VARCHAR(20) NOT NULL DEFAULT '',
       diner_type VARCHAR(30) NOT NULL DEFAULT 'regular',
@@ -603,6 +606,17 @@ async function initPool(): Promise<void> {
   ];
   for (const sql of migrations) {
     try { await pool.execute(sql); } catch (e: any) { console.log('[db] migration note:', e.message?.slice(0, 80)); }
+  }
+  for (const [column, definition] of [
+    ["old_employee_id", "VARCHAR(30) NOT NULL DEFAULT ''"],
+    ["shift_name", "VARCHAR(255) NOT NULL DEFAULT ''"],
+    ["food_preference", "VARCHAR(255) NOT NULL DEFAULT ''"],
+  ]) {
+    const [columns]: any = await pool.query(
+      "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'meal_diners' AND COLUMN_NAME = ?",
+      [column],
+    );
+    if (!columns.length) await pool.execute(`ALTER TABLE meal_diners ADD COLUMN ${column} ${definition}`);
   }
   await pool.execute(`CREATE TABLE IF NOT EXISTS daily_entry_locks (
     form_name VARCHAR(80) NOT NULL,

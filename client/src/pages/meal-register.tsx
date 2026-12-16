@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpenCheck, Download, FileUp, Printer, Search, Trash2, UserRoundPlus, UtensilsCrossed } from "lucide-react";
 import { Layout } from "@/components/layout";
@@ -17,7 +17,7 @@ import {
   addLunchDue,
   evaluateEntry,
   MEAL_TYPES,
-  normalizeDinerCode,
+  matchEmployees,
   settleEntry,
   TP_MEAL_CATALOG,
   type MealEntry,
@@ -25,7 +25,7 @@ import {
   type TpMealCode,
 } from "@shared/meal-register";
 
-type Diner = { id: number; dinerCode: string; name: string };
+type Diner = { id: number; dinerCode: string; oldEmployeeId: string; name: string };
 type RegisterEntry = MealEntry & { id: number; date: string };
 type TpEntry = { id: number; date: string; mealCode: TpMealCode; qty: number; unitPrice: number; totalAmount: number };
 type RegisterData = { entries: RegisterEntry[]; tpEntries: TpEntry[] };
@@ -60,7 +60,7 @@ export default function MealRegisterPage() {
   const { user, clients, clientsLoading, selectedClient, setSelectedClient, canSelectClient, hasClientAssignment } = useMealRegisterClient();
   const [date, setDate] = useState(() => localDateKey());
   const [dinerCode, setDinerCode] = useState("");
-  const [dinerName, setDinerName] = useState("");
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState<number | null>(null);
   const [customMeal, setCustomMeal] = useState<MealType>("Both");
   const [customCash, setCustomCash] = useState("");
   const [filter, setFilter] = useState<"all" | "pending">("all");
@@ -86,6 +86,13 @@ export default function MealRegisterPage() {
   const entries = registerQuery.data?.entries || [];
   const tpEntries = registerQuery.data?.tpEntries || [];
   const diners = dinersQuery.data || [];
+  const employeeMatches = matchEmployees(diners, dinerCode);
+  const matchedEmployee = employeeMatches.find((employee) => employee.id === selectedEmployeeId)
+    ?? (employeeMatches.length === 1 ? employeeMatches[0] : undefined);
+  useEffect(() => {
+    setDinerCode("");
+    setSelectedEmployeeId(null);
+  }, [selectedClient]);
   const weekday = weekdayFor(date);
   const locale = lang === "hi" ? "hi-IN" : lang === "bn" ? "bn-BD" : "en";
   const weekdayName = new Date(2025, 0, 5 + weekday).toLocaleDateString(locale, { weekday: "long" });
@@ -95,13 +102,12 @@ export default function MealRegisterPage() {
 
   const entryMutation = useMutation({
     mutationFn: async ({ mealType, cash }: { mealType: MealType; cash: number }) => {
-      const code = normalizeDinerCode(dinerCode);
-      if (!/^[A-Z0-9_-]{1,30}$/.test(code)) throw new Error(tr("dinerCode"));
+      if (!matchedEmployee) throw new Error(employeeMatches.length > 1 ? tr("selectEmployeeMatch") : tr("dinerNotFoundForClient"));
       const response = await fetch("/api/meal-register/entries", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ date, dinerCode: code, mealType, cash, clientName: selectedClient }),
+        body: JSON.stringify({ date, dinerCode: matchedEmployee.dinerCode, mealType, cash, clientName: selectedClient }),
       });
       const data = await response.json();
       if (response.status === 409) throw Object.assign(new Error(data.message), { entry: data.entry as RegisterEntry });
@@ -112,7 +118,7 @@ export default function MealRegisterPage() {
     onSuccess: (entry) => {
       toast({ title: `${entry.dinerCode} · ${evaluateEntry(entry).statusLabel}` });
       setDinerCode("");
-      setDinerName("");
+      setSelectedEmployeeId(null);
       invalidate();
     },
     onError: (error: DuplicateError) => {
@@ -198,9 +204,7 @@ export default function MealRegisterPage() {
   };
   const onCodeChange = (value: string) => {
     setDinerCode(value);
-    const normalized = normalizeDinerCode(value);
-    const matched = diners.find((diner) => diner.dinerCode === normalized);
-    setDinerName(matched?.name || "");
+    setSelectedEmployeeId(null);
   };
   const applyAction = (entry: RegisterEntry, action: "settle" | "add_lunch_20" | "add_lunch_due") => {
     actionMutation.mutate({ id: entry.id, action });
@@ -223,7 +227,7 @@ export default function MealRegisterPage() {
         ["Grand Net", "", permanentStats.net + thirdPartyStats.amount],
       ]);
       const register = workbook.addWorksheet("Register");
-      register.addRow(["#", "Diner Code", "Name", "Meal", "BF ₹", "Lunch ₹", "Morning Cash", "Due", "Return", "Lunch Cash", "Net", "Status"]);
+      register.addRow(["#", "Employee ID", "Employee Name", "Meal", "BF ₹", "Lunch ₹", "Morning Cash", "Due", "Return", "Lunch Cash", "Net", "Status"]);
       entries.slice().reverse().forEach((entry, index) => {
         const ev = evaluateEntry(entry);
         register.addRow([index + 1, entry.dinerCode, entry.dinerName, entry.mealType, ev.bfPaidAmt, ev.lunchPaidAmt,
@@ -385,8 +389,8 @@ export default function MealRegisterPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto]">
-              <div className="space-y-1"><Label htmlFor="quick-diner-code">{tr("dinerCode")}</Label><Input id="quick-diner-code" list="meal-diner-options" value={dinerCode} onChange={(event) => onCodeChange(event.target.value)} onKeyDown={(event) => event.key === "Enter" && (event.preventDefault(), addEntry("Both", 25))} placeholder={tr("dinerCodePlaceholder")} autoComplete="off" className="uppercase" /><datalist id="meal-diner-options">{diners.map((diner) => <option key={diner.id} value={diner.dinerCode}>{diner.name}</option>)}</datalist></div>
-              <div className="space-y-1"><Label htmlFor="quick-diner-name">{tr("dinerName")}</Label><Input id="quick-diner-name" value={dinerName} onChange={(event) => setDinerName(event.target.value)} readOnly={!!diners.find((diner) => diner.dinerCode === normalizeDinerCode(dinerCode))} /></div>
+              <div className="space-y-1"><Label htmlFor="quick-diner-code">{tr("employeeId")}</Label><Input id="quick-diner-code" list="meal-diner-options" value={dinerCode} onChange={(event) => onCodeChange(event.target.value)} onKeyDown={(event) => event.key === "Enter" && (event.preventDefault(), addEntry("Both", 25))} placeholder={tr("dinerCodePlaceholder")} autoComplete="off" className="uppercase" /><datalist id="meal-diner-options">{diners.map (diner => <option key={diner.id} value={diner.dinerCode}>{diner.name}</option>)}</datalist>{matchedEmployee && <p className="text-xs">{tr("employeeId")}: {matchedEmployee.dinerCode}</p>}{employeeMatches.length > 1 && <div className="space-y-1"><p className="text-xs text-amber-700">{tr("selectEmployeeMatch")}</p>{employeeMatches.map((employee) => <Button key={employee.id} type="button" size="sm" variant={employee.id === matchedEmployee?.id ? "default" : "outline"} onClick={() => setSelectedEmployeeId(employee.id)}>{employee.dinerCode} · {employee.name} {employee.oldEmployeeId && `(${employee.oldEmployeeId})`}</Button>)}</div>}</div>
+              <div className="space-y-1"><Label htmlFor="quick-diner-name">{tr("employeeName")}</Label><Input id="quick-diner-name" value={matchedEmployee?.name || ""} readOnly /></div>
               <div className="flex items-end gap-2">
                 <div className="min-w-0 flex-1 space-y-1"><Label htmlFor="custom-meal">{tr("mealType")}</Label><select id="custom-meal" value={customMeal} onChange={(event) => setCustomMeal(event.target.value as MealType)} className="h-10 w-full rounded-md border bg-background px-3 text-sm">{MEAL_TYPES.map((type) => <option key={type} value={type}>{type === "BF" ? `${tr("breakfast")} ₹5` : type === "Lunch" ? `${tr("lunch")} ₹20` : `${tr("bothMeals")} ₹25`}</option>)}</select></div>
                 <div className="w-24 space-y-1"><Label htmlFor="custom-cash">{tr("cash")}</Label><Input id="custom-cash" inputMode="decimal" type="number" min="0" max="100000" value={customCash} onChange={(event) => setCustomCash(event.target.value)} /></div>
@@ -435,7 +439,7 @@ export default function MealRegisterPage() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1050px] text-sm">
                 <thead><tr className="border-b bg-slate-100 text-left text-[11px] font-bold uppercase text-slate-700">
-                  <th className="p-2">#</th><th className="p-2">{tr("dinerCode")}</th><th className="p-2">{tr("dinerName")}</th><th className="p-2">{tr("mealType")}</th>
+                  <th className="p-2">#</th><th className="p-2">{tr("employeeId")}</th><th className="p-2">{tr("employeeName")}</th><th className="p-2">{tr("mealType")}</th>
                   <th className="p-2 text-right">BF ₹</th><th className="p-2 text-right">L. ₹</th><th className="p-2 text-right">Morn</th><th className="p-2 text-right">{tr("due")}</th>
                   <th className="p-2 text-right">{tr("returnStat")}</th><th className="p-2 text-right">{tr("lunch")}</th><th className="p-2 text-right">Net</th><th className="p-2">{tr("status")}</th><th className="no-print p-2">{tr("actions")}</th>
                 </tr></thead>
