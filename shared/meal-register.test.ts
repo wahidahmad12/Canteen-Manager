@@ -7,6 +7,7 @@ import {
   getMealCost,
   normalizeDinerCode,
   matchEmployees,
+  matchEmployeesByName,
   settleEntry,
 } from "./meal-register";
 
@@ -29,6 +30,17 @@ test("matches current, old and last four digits without hiding collisions", () =
   assert.deepEqual(matchEmployees(employees, "2345"), employees);
   assert.deepEqual(matchEmployees(employees, "345"), []);
   assert.deepEqual(matchEmployees(employees, ""), []);
+});
+
+test("matches employees by partial name without case sensitivity", () => {
+  const employees = [
+    { name: "Amina Begum" },
+    { name: "Aminul Islam" },
+    { name: "Rafi Ahmed" },
+  ];
+  assert.deepEqual(matchEmployeesByName(employees, "begum"), [employees[0]]);
+  assert.deepEqual(matchEmployeesByName(employees, "AMIN"), [employees[0], employees[1]]);
+  assert.deepEqual(matchEmployeesByName(employees, ""), []);
 });
 
 test("settling a breakfast due adds the lunch collection and records both meals", () => {

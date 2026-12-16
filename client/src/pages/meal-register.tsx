@@ -18,6 +18,7 @@ import {
   evaluateEntry,
   MEAL_TYPES,
   matchEmployees,
+  matchEmployeesByName,
   settleEntry,
   TP_MEAL_CATALOG,
   type MealEntry,
@@ -60,6 +61,7 @@ export default function MealRegisterPage() {
   const { user, clients, clientsLoading, selectedClient, setSelectedClient, canSelectClient, hasClientAssignment } = useMealRegisterClient();
   const [date, setDate] = useState(() => localDateKey());
   const [dinerCode, setDinerCode] = useState("");
+  const [employeeNameSearch, setEmployeeNameSearch] = useState("");
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<number | null>(null);
   const [customMeal, setCustomMeal] = useState<MealType>("Both");
   const [customCash, setCustomCash] = useState("");
@@ -86,11 +88,14 @@ export default function MealRegisterPage() {
   const entries = registerQuery.data?.entries || [];
   const tpEntries = registerQuery.data?.tpEntries || [];
   const diners = dinersQuery.data || [];
-  const employeeMatches = matchEmployees(diners, dinerCode);
+  const employeeMatches = dinerCode.trim()
+    ? matchEmployees(diners, dinerCode)
+    : matchEmployeesByName(diners, employeeNameSearch);
   const matchedEmployee = employeeMatches.find((employee) => employee.id === selectedEmployeeId)
     ?? (employeeMatches.length === 1 ? employeeMatches[0] : undefined);
   useEffect(() => {
     setDinerCode("");
+    setEmployeeNameSearch("");
     setSelectedEmployeeId(null);
   }, [selectedClient]);
   const weekday = weekdayFor(date);
@@ -118,6 +123,7 @@ export default function MealRegisterPage() {
     onSuccess: (entry) => {
       toast({ title: `${entry.dinerCode} · ${evaluateEntry(entry).statusLabel}` });
       setDinerCode("");
+      setEmployeeNameSearch("");
       setSelectedEmployeeId(null);
       invalidate();
     },
@@ -192,7 +198,7 @@ export default function MealRegisterPage() {
       toast({ title: tr("clientRequired"), variant: "destructive" });
       return;
     }
-    if (!dinerCode.trim()) {
+    if (!dinerCode.trim() && !employeeNameSearch.trim()) {
       toast({ title: tr("dinerCode"), variant: "destructive" });
       return;
     }
@@ -204,6 +210,12 @@ export default function MealRegisterPage() {
   };
   const onCodeChange = (value: string) => {
     setDinerCode(value);
+    setEmployeeNameSearch("");
+    setSelectedEmployeeId(null);
+  };
+  const onEmployeeNameSearchChange = (value: string) => {
+    setEmployeeNameSearch(value);
+    setDinerCode("");
     setSelectedEmployeeId(null);
   };
   const applyAction = (entry: RegisterEntry, action: "settle" | "add_lunch_20" | "add_lunch_due") => {
@@ -389,8 +401,8 @@ export default function MealRegisterPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto]">
-              <div className="space-y-1"><Label htmlFor="quick-diner-code">{tr("employeeId")}</Label><Input id="quick-diner-code" inputMode="numeric" list="meal-diner-options" value={dinerCode} onChange={(event) => onCodeChange(event.target.value)} onKeyDown={(event) => event.key === "Enter" && (event.preventDefault(), addEntry("Both", 25))} placeholder={tr("dinerCodePlaceholder")} autoComplete="off" className="uppercase" /><datalist id="meal-diner-options">{diners.map (diner => <option key={diner.id} value={diner.dinerCode}>{diner.name}</option>)}</datalist>{matchedEmployee && <p className="text-xs">{tr("employeeId")}: {matchedEmployee.dinerCode}</p>}{employeeMatches.length > 1 && <div className="space-y-1"><p className="text-xs text-amber-700">{tr("selectEmployeeMatch")}</p>{employeeMatches.map((employee) => <Button key={employee.id} type="button" size="sm" variant={employee.id === matchedEmployee?.id ? "default" : "outline"} onClick={() => setSelectedEmployeeId(employee.id)}>{employee.dinerCode} · {employee.name} {employee.oldEmployeeId && `(${employee.oldEmployeeId})`}</Button>)}</div>}</div>
-              <div className="space-y-1"><Label>{tr("employeeName")}</Label><output aria-label={tr("employeeName")} className="flex h-9 w-full items-center rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm">{matchedEmployee?.name || ""}</output></div>
+              <div className="space-y-1"><Label htmlFor="quick-diner-code">{tr("employeeId")}</Label><Input id="quick-diner-code" inputMode="numeric" list="meal-diner-options" value={dinerCode} onChange={(event) => onCodeChange(event.target.value)} onKeyDown={(event) => event.key === "Enter" && (event.preventDefault(), addEntry("Both", 25))} placeholder={tr("dinerCodePlaceholder")} autoComplete="off" className="uppercase" /><datalist id="meal-diner-options">{diners.map (diner => <option key={diner.id} value={diner.dinerCode}>{diner.name}</option>)}</datalist>{matchedEmployee && <p className="text-xs">{matchedEmployee.name} · {tr("employeeId")}: {matchedEmployee.dinerCode}</p>}{employeeMatches.length > 1 && <div className="space-y-1"><p className="text-xs text-amber-700">{tr("selectEmployeeMatch")}</p>{employeeMatches.map((employee) => <Button key={employee.id} type="button" size="sm" variant={employee.id === matchedEmployee?.id ? "default" : "outline"} onClick={() => setSelectedEmployeeId(employee.id)}>{employee.dinerCode} · {employee.name} {employee.oldEmployeeId && `(${employee.oldEmployeeId})`}</Button>)}</div>}</div>
+              <div className="space-y-1"><Label htmlFor="quick-diner-name">{tr("employeeName")}</Label><Input id="quick-diner-name" value={employeeNameSearch} onChange={(event) => onEmployeeNameSearchChange(event.target.value)} placeholder={tr("searchDiners")} autoComplete="off" className="md:text-base" /></div>
               <div className="flex items-end gap-2">
                 <div className="min-w-0 flex-1 space-y-1"><Label htmlFor="custom-meal">{tr("mealType")}</Label><select id="custom-meal" value={customMeal} onChange={(event) => setCustomMeal(event.target.value as MealType)} className="h-10 w-full rounded-md border bg-background px-3 text-sm">{MEAL_TYPES.map((type) => <option key={type} value={type}>{type === "BF" ? `${tr("breakfast")} ₹5` : type === "Lunch" ? `${tr("lunch")} ₹20` : `${tr("bothMeals")} ₹25`}</option>)}</select></div>
                 <div className="w-24 space-y-1"><Label htmlFor="custom-cash">{tr("cash")}</Label><Input id="custom-cash" inputMode="decimal" type="number" min="0" max="100000" value={customCash} onChange={(event) => setCustomCash(event.target.value)} /></div>

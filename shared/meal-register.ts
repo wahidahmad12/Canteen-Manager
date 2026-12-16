@@ -135,3 +135,9 @@ export function matchEmployees<T extends { dinerCode: string; oldEmployeeId: str
     return ids.includes(code) || (/^\d{4}$/.test(raw) && ids.some((id) => id.endsWith(raw)));
   });
 }
+
+export function matchEmployeesByName<T extends { name: string }>(employees: T[], input: string): T[] {
+  const raw = input.trim().toUpperCase();
+  if (!raw) return [];
+  return employees.filter((employee) => employee.name.toUpperCase().includes(raw));
+}
