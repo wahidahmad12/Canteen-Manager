@@ -125,3 +125,13 @@ export function normalizeDinerCode(value: string): string {
   const trimmed = value.trim().toUpperCase();
   return /^\d+$/.test(trimmed) ? `EMP-${trimmed.padStart(3, "0")}` : trimmed;
 }
+
+export function matchEmployees<T extends { dinerCode: string; oldEmployeeId: string }>(employees: T[], input: string): T[] {
+  const raw = input.trim().toUpperCase();
+  if (!raw) return [];
+  const code = normalizeDinerCode(raw);
+  return employees.filter((employee) => {
+    const ids = [employee.dinerCode, employee.oldEmployeeId].filter(Boolean).map(normalizeDinerCode);
+    return ids.includes(code) || (/^\d{4}$/.test(raw) && ids.some((id) => id.endsWith(raw)));
+  });
+}

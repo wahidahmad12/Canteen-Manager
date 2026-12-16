@@ -25,13 +25,17 @@ const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }, "Invalid date");
 const codeSchema = z.string().trim().transform(normalizeDinerCode).pipe(z.string().regex(/^[A-Z0-9_-]{1,30}$/));
+const oldCodeSchema = z.union([z.literal(""), codeSchema]);
 const mealTypeSchema = z.enum(MEAL_TYPES);
 const cashSchema = z.number().finite().min(0).max(100000);
 const dinerFields = {
   dinerCode: codeSchema,
+  oldEmployeeId: oldCodeSchema.default(""),
   name: z.string().max(255).default(""),
   companyName: z.string().max(255).default(""),
   department: z.string().max(255).default(""),
+  shift: z.string().max(255).default(""),
+  foodPreference: z.string().max(255).default(""),
   designation: z.string().max(255).default(""),
   mobile: z.string().max(20).default(""),
   dinerType: z.string().max(30).default("regular"),
@@ -41,9 +45,12 @@ const dinerFields = {
 const dinerSchema = z.object(dinerFields);
 const dinerPatchSchema = z.object({
   dinerCode: codeSchema.optional(),
+  oldEmployeeId: oldCodeSchema.optional(),
   name: z.string().max(255).optional(),
   companyName: z.string().max(255).optional(),
   department: z.string().max(255).optional(),
+  shift: z.string().max(255).optional(),
+  foodPreference: z.string().max(255).optional(),
   designation: z.string().max(255).optional(),
   mobile: z.string().max(20).optional(),
   dinerType: z.string().max(30).optional(),
@@ -183,12 +190,13 @@ export function registerMealRegisterRoutes(
         params.push(query.data.active === "false" ? 0 : 1);
       }
       if (query.data.search?.trim()) {
-        where.push("(diner_code LIKE ? OR name LIKE ? OR company_name LIKE ? OR department LIKE ?)");
+        where.push("(diner_code LIKE ? OR old_employee_id LIKE ? OR name LIKE ? OR company_name LIKE ? OR department LIKE ?)");
         const search = `%${query.data.search.trim()}%`;
-        params.push(search, search, search, search);
+        params.push(search, search, search, search, search);
       }
       const [rows]: any = await pool.query(
-        `SELECT id, diner_code AS dinerCode, name, company_name AS companyName, department,
+        `SELECT id, diner_code AS dinerCode, old_employee_id AS oldEmployeeId, name, company_name AS companyName, department,
+          shift_name AS shift, food_preference AS foodPreference,
           designation, mobile, diner_type AS dinerType, notes, is_active AS isActive
          FROM meal_diners WHERE ${where.join(" AND ")} ORDER BY name, diner_code`,
         params,
@@ -208,9 +216,9 @@ export function registerMealRegisterRoutes(
     try {
       const [result]: any = await pool.query(
         `INSERT INTO meal_diners
-          (client_name, diner_code, name, company_name, department, designation, mobile, diner_type, notes, is_active, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [clientName, diner.dinerCode, diner.name.trim(), diner.companyName.trim(), diner.department.trim(),
+          (client_name, diner_code, old_employee_id, name, company_name, department, shift_name, food_preference, designation, mobile, diner_type, notes, is_active, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [clientName, diner.dinerCode, diner.oldEmployeeId, diner.name.trim(), diner.companyName.trim(), diner.department.trim(), diner.shift.trim(), diner.foodPreference.trim(),
           diner.designation.trim(), diner.mobile.trim(), diner.dinerType.trim(), diner.notes.trim(),
           diner.isActive ? 1 : 0, req.session.userId ?? null],
       );
@@ -229,7 +237,8 @@ export function registerMealRegisterRoutes(
     const parsed = dinerPatchSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: "Invalid diner details" });
     const columns: Record<string, string> = {
-      dinerCode: "diner_code", name: "name", companyName: "company_name", department: "department",
+      dinerCode: "diner_code", oldEmployeeId: "old_employee_id", name: "name", companyName: "company_name", department: "department",
+      shift: "shift_name", foodPreference: "food_preference",
       designation: "designation", mobile: "mobile", dinerType: "diner_type", notes: "notes", isActive: "is_active",
     };
     const updates = Object.entries(parsed.data).map(([key, value]) => `${columns[key]} = ?`);
@@ -319,6 +328,47 @@ export function registerMealRegisterRoutes(
       if (connection) await connection.rollback();
       console.error("POST /api/meal-diners/bulk failed", error);
       res.status(500).json({ message: "Could not import diners" });
+    } finally {
+      connection?.release();
+    }
+  });
+
+  app.post("/api/meal-diners/excel", permission, clientScope, async (req, res) => {
+    const clientName = res.locals.mealRegisterClientName as string;
+    const parsed = z.object({ rows: z.array(dinerSchema).min(1).max(5000) }).safeParse(req.body);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return res.status(400).json({ message: `Invalid employee spreadsheet data (${issue.path.join(".")}): ${issue.message}` });
+    }
+    const codes = parsed.data.rows.map((row) => row.dinerCode);
+    if (new Set(codes).size !== codes.length) return res.status(400).json({ message: "Duplicate employee IDs in spreadsheet" });
+    let connection: PoolConnection | undefined;
+    try {
+      connection = await pool.getConnection();
+      const [clients]: any = await connection.query("SELECT name FROM client_names");
+      const clientNames = new Set<string>(clients.map((client: { name: string }) => client.name));
+      const invalid = parsed.data.rows.find((row) => row.companyName.trim() && !clientNames.has(row.companyName.trim()));
+      if (invalid) return res.status(400).json({ message: `Company not found in client names: ${invalid.companyName}` });
+      await connection.beginTransaction();
+      for (const row of parsed.data.rows) {
+        await connection.query(
+          `INSERT INTO meal_diners
+            (client_name, diner_code, old_employee_id, name, company_name, department, shift_name, mobile, food_preference, is_active, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE old_employee_id = VALUES(old_employee_id), name = VALUES(name),
+             company_name = VALUES(company_name), department = VALUES(department), shift_name = VALUES(shift_name),
+             mobile = VALUES(mobile), food_preference = VALUES(food_preference), is_active = VALUES(is_active)`,
+          [clientName, row.dinerCode, row.oldEmployeeId, row.name.trim(), row.companyName.trim(),
+            row.department.trim(), row.shift.trim(), row.mobile.trim(), row.foodPreference.trim(), row.isActive ? 1 : 0,
+            req.session.userId ?? null],
+        );
+      }
+      await connection.commit();
+      res.json({ imported: parsed.data.rows.length });
+    } catch (error) {
+      if (connection) await connection.rollback();
+      console.error("POST /api/meal-diners/excel failed", error);
+      res.status(500).json({ message: "Could not import employee spreadsheet" });
     } finally {
       connection?.release();
     }
