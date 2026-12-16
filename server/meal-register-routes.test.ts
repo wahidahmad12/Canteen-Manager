@@ -3,6 +3,7 @@ import { test } from "node:test";
 import express, { type RequestHandler } from "express";
 import type { Pool } from "mysql2/promise";
 import { registerMealRegisterRoutes } from "./meal-register-routes";
+import { canteenEmployeeHeaders, parseCanteenEmployeeRows } from "../shared/canteen-employee-spreadsheet";
 
 test("employee Excel import validates the client and IDs before committing scoped rows", async () => {
   const writes: unknown[][] = [];
@@ -48,6 +49,12 @@ test("employee Excel import validates the client and IDs before committing scope
     assert.deepEqual(await response.json(), { imported: 1 });
     assert.equal(committed, true);
     assert.deepEqual(writes[0], ["Client", "EMP-12345", "EMP-54321", "Employee", "Company", "", "Day", "", "Veg", 0, 7]);
+    const blankActive = parseCanteenEmployeeRows([
+      [...canteenEmployeeHeaders],
+      ["1", "12346", "", "Another employee", "Company", "", "", "", "", ""],
+    ]);
+    assert.equal((await request(blankActive)).status, 200);
+    assert.equal(writes[1][9], 1);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
