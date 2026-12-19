@@ -1,3 +1,4 @@
+import { useDateEntryPrint, openDateEntryPrintWindow, writeDateEntryPrint, type DateEntryPrintMode } from "@/components/date-entry-print";
 import { Fragment, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Plus, Trash2, Printer, FileDown } from "lucide-react";
@@ -37,6 +38,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const money = (n: number) => (Math.round(n * 100) / 100).toFixed(2);
 
 export function CiplaStatementPanel({ month, year }: { month: number; year: number }) {
+  const choosePrint = useDateEntryPrint();
   const storeKey = `cipla-statement-${year}-${month}`;
   const [rows, setRows] = useState<StmtRow[]>(defaultRows());
   const [newLabel, setNewLabel] = useState("");
@@ -73,13 +75,13 @@ export function CiplaStatementPanel({ month, year }: { month: number; year: numb
   const grand = MEALS.reduce((s, m) => s + totAmt(m.key), 0);
   const title = `Number of Lunch & Dinner Per Month to Cipla Limited Unit 1 — ${MONTH_NAMES[month - 1]} ${year}`;
 
-  const handlePrint = () => {
+  const handlePrint = (mode: DateEntryPrintMode) => {
     const head = `<tr><th rowspan="2">Particulars</th>${MEALS.map(m => `<th colspan="3">${m.label}</th>`).join("")}</tr><tr>${MEALS.map(() => "<th>Qty</th><th>Rate</th><th>Amount</th>").join("")}</tr>`;
     const body = rows.map(r => `<tr><td class="l">${esc(r.label)}</td>${MEALS.map(m => `<td>${r.qty[m.key] || ""}</td><td>${r.rate[m.key] || ""}</td><td>${r.qty[m.key] ? money(rowAmt(r, m.key)) : ""}</td>`).join("")}</tr>`).join("");
     const foot = `<tr class="t"><td class="l">Total</td>${MEALS.map(m => `<td>${totQty(m.key)}</td><td></td><td>${money(totAmt(m.key))}</td>`).join("")}</tr><tr class="t"><td class="l" colspan="${MEALS.length * 3}">Grand Total</td><td>${money(grand)}</td></tr>`;
-    const win = window.open("", "_blank");
+    const win = openDateEntryPrintWindow();
     if (!win) return;
-    win.document.write(`<html><head><title>Cipla Monthly Statement</title><style>
+    writeDateEntryPrint(win, `<html><head><title>Cipla Monthly Statement</title><style>
       body{font-family:"Times New Roman",serif;margin:10mm;font-size:12pt;}
       h3,h4{text-align:center;margin:2px 0;}
       table{width:100%;border-collapse:collapse;margin-top:10px;}
@@ -87,9 +89,9 @@ export function CiplaStatementPanel({ month, year }: { month: number; year: numb
       th{background:#1a3a5a;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
       td.l{text-align:left;} tr.t td{font-weight:bold;background:#e8f0fe;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
       @media print{@page{size:A4 landscape;margin:8mm;}}
-    </style></head><body><h3>DJ Hospitality &amp; Facility Management Pvt. Ltd.</h3><h4>${esc(title)}</h4><table><thead>${head}</thead><tbody>${body}${foot}</tbody></table></body></html>`);
-    win.document.close();
-    win.onload = () => win.print();
+    </style></head><body><h3>DJ Hospitality &amp; Facility Management Pvt. Ltd.</h3><h4>${esc(title)}</h4><table><thead>${head}</thead><tbody>${body}${foot}</tbody></table></body></html>`, mode);
+
+
   };
 
   const handleExcel = async () => {
@@ -122,7 +124,7 @@ export function CiplaStatementPanel({ month, year }: { month: number; year: numb
     <div className="mt-6 border rounded-xl p-3">
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <h3 className="font-bold text-sm flex-1">Monthly Statement (Qty / Rate / Amount) — Cipla Unit 1</h3>
-        <Button size="sm" variant="outline" onClick={handlePrint}><Printer className="w-4 h-4 mr-1.5" />Print Statement</Button>
+        <Button size="sm" variant="outline" onClick={() => choosePrint(handlePrint)}><Printer className="w-4 h-4 mr-1.5" />Print Statement</Button>
         <Button size="sm" variant="outline" onClick={handleExcel} className="text-green-700 border-green-300"><FileDown className="w-4 h-4 mr-1.5" />Export Excel</Button>
       </div>
       <div className="overflow-x-auto">

@@ -10,6 +10,7 @@ import { addCouponReportSheet, couponReportHtml, makeCouponReport } from "@/lib/
 import { clientFormPrintHtml, clientFormPrintKind } from "@/lib/client-form-print";
 import { appendRequisitionRow, confirmSavedRequisitionRows, emptyRequisitionRow, removeRequisitionRow, saveRequisitionRows, type RequisitionAmountRow } from "@/lib/requisition-rows";
 import { requisitionPrintHtml } from "@/lib/requisition-print";
+import { useDateEntryPrint, writeDateEntryPrint, type DateEntryPrintMode } from "@/components/date-entry-print";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const PRESETS = ["Breakfast", "Lunch", "Evening Snack", "Dinner", "Tea"];
@@ -49,7 +50,7 @@ async function downloadXlsx(fileName: string, sheetName: string, header: string[
   a.click();
 }
 
-function printTable(title: string, table: HTMLTableElement | null): boolean {
+function printTable(title: string, table: HTMLTableElement | null, mode: DateEntryPrintMode): boolean {
   if (!table) return false;
   const printWindow = window.open("", "_blank");
   if (!printWindow) return false;
@@ -81,7 +82,7 @@ function printTable(title: string, table: HTMLTableElement | null): boolean {
       (cell as HTMLElement).style.cssText = `border:1px solid #ffffff;padding:7px 5px;background:${background};color:${color};font-weight:700;text-align:center`;
     });
   });
-  printWindow.document.write(`<!doctype html><html><head><title>${escapedTitle}</title>
+  writeDateEntryPrint(printWindow, `<!doctype html><html><head><title>${escapedTitle}</title>
     <style>
       *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
       html,body{width:100%;margin:0;padding:0}
@@ -105,12 +106,7 @@ function printTable(title: string, table: HTMLTableElement | null): boolean {
       <div class="company" style="font-size:16px;font-weight:700;letter-spacing:.3px">DJ Hospitality &amp; Facility Management Private Limited</div>
       <div class="report-type" style="font-size:9px;letter-spacing:1.5px;text-transform:uppercase;color:#b8e6e2;margin-top:3px">Client Meal Ledger</div>
       <h2 style="font-size:13px;margin:6px 0 0;color:#fff">${escapedTitle}</h2>
-    </header>${printableTable.outerHTML}<footer class="signature"><div class="signature-block">Authorised Signature for<br>DJ Hospitality &amp; Facility Management Private Limited</div></footer></body></html>`);
-  printWindow.document.close();
-  printWindow.focus();
-  window.setTimeout(() => {
-    if (!printWindow.closed) printWindow.print();
-  }, 500);
+    </header>${printableTable.outerHTML}<footer class="signature"><div class="signature-block">Authorised Signature for<br>DJ Hospitality &amp; Facility Management Private Limited</div></footer></body></html>`, mode);
   return true;
 }
 
@@ -266,6 +262,7 @@ function ClientNamedForm({ clientId, clientName, forms, formId, formName, month,
   clientId: number; clientName: string; forms: ClientForm[]; formId: number; formName: string; month: number; year: number; canEdit: boolean; canManageRates: boolean;
 }) {
   const { toast } = useToast();
+  const choosePrint = useDateEntryPrint();
   const qc = useQueryClient();
   const formKey = ["/api/client-forms", clientId, formId, month, year];
 
@@ -615,7 +612,7 @@ function ClientNamedForm({ clientId, clientName, forms, formId, formName, month,
                 </Button>
               )}
               <Button variant="outline" onClick={exportMonth} data-testid="btn-custom-export"><FileDown className="w-4 h-4 mr-1" />Export Excel</Button>
-              <Button variant="outline" onClick={() => {
+              <Button variant="outline" onClick={() => choosePrint(mode => {
                 const title = `${clientName} — ${formName} — ${MONTHS[month - 1]} ${year}`;
                 const printKind = clientFormPrintKind(clientName, formName);
                 if (printKind) {
@@ -626,16 +623,11 @@ function ClientNamedForm({ clientId, clientName, forms, formId, formName, month,
                   }
                   const printFields = fields.map(f => ({ label: f.label, rate: effectiveFieldRate(f), totalAmount: fieldAmt(f) }));
                   const printRows = dates.map(d => ({ date: d.label, day: d.day, quantities: fields.map(f => qtys[keyOf(f.id, d.iso)] ?? ""), dayTotal: rowAmt(d.iso) }));
-                  printWindow.document.write(clientFormPrintHtml(title, printFields, printRows, grandAmt, printKind));
-                  printWindow.document.close();
-                  printWindow.focus();
-                  window.setTimeout(() => {
-                    if (!printWindow.closed) printWindow.print();
-                  }, 500);
-                } else if (!printTable(title, monthlyTableRef.current)) {
+                  writeDateEntryPrint(printWindow, clientFormPrintHtml(title, printFields, printRows, grandAmt, printKind), mode);
+                } else if (!printTable(title, monthlyTableRef.current, mode)) {
                   toast({ title: "Print window nahi khula", description: "Browser me pop-up allow karein.", variant: "destructive" });
                 }
-              }} data-testid="btn-custom-print"><Printer className="w-4 h-4 mr-1" />Print</Button>
+              })} data-testid="btn-custom-print"><Printer className="w-4 h-4 mr-1" />Print</Button>
               <Button variant="outline" onClick={downloadDataTemplate} data-testid="btn-data-template"><FileDown className="w-4 h-4 mr-1" />Data Template</Button>
               {canEdit && (
                 <>
@@ -715,6 +707,7 @@ function ClientCouponLedger({ clientId, clientName, forms, month, year }: {
   clientId: number; clientName: string; forms: ClientForm[]; month: number; year: number;
 }) {
   const { toast } = useToast();
+  const choosePrint = useDateEntryPrint();
   const formByName = (name: string) => forms.find(form => form.name.trim().replace(/\s+/g, " ").toLowerCase() === name);
   const employeeForm = formByName("employee coupon");
   const contractorForm = formByName("contractor coupon");
@@ -779,19 +772,14 @@ function ClientCouponLedger({ clientId, clientName, forms, month, year }: {
       toast({ title: "Excel export failed", description: error instanceof Error ? error.message : "Could not export coupon summary", variant: "destructive" });
     }
   };
-  const printMonthlyReport = () => {
+  const printMonthlyReport = () => choosePrint(mode => {
     const printWindow = window.open("", "_blank");
     if (!printWindow) {
       toast({ title: "Print window nahi khula", description: "Browser me pop-up allow karein.", variant: "destructive" });
       return;
     }
-    printWindow.document.write(couponReportHtml(report));
-    printWindow.document.close();
-    printWindow.focus();
-    window.setTimeout(() => {
-      if (!printWindow.closed) printWindow.print();
-    }, 500);
-  };
+    writeDateEntryPrint(printWindow, couponReportHtml(report), mode);
+  });
 
   return (
     <div>
@@ -843,6 +831,7 @@ function ClientRequisitionAmountTab({ clientId, clientName, month, year, canEdit
   clientId: number; clientName: string; month: number; year: number; canEdit: boolean;
 }) {
   const { toast } = useToast();
+  const choosePrint = useDateEntryPrint();
   const qc = useQueryClient();
   const [rows, setRows] = useState<RequisitionAmountRow[]>([emptyRequisitionRow(1)]);
   const [saving, setSaving] = useState(false);
@@ -969,19 +958,14 @@ function ClientRequisitionAmountTab({ clientId, clientName, month, year, canEdit
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold text-base text-blue-900">Requisition Amount — {MONTHS[month - 1]} {year}</h3>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => {
+          <Button size="sm" variant="outline" onClick={() => choosePrint(mode => {
             const printWindow = window.open("", "_blank");
             if (!printWindow) {
               toast({ title: "Print window nahi khula", description: "Browser me pop-up allow karein.", variant: "destructive" });
               return;
             }
-            printWindow.document.write(requisitionPrintHtml(reportTitle, reportRows, grandTotal.toLocaleString("en-IN", { useGrouping: false, maximumFractionDigits: 2 })));
-            printWindow.document.close();
-            printWindow.focus();
-            window.setTimeout(() => {
-              if (!printWindow.closed) printWindow.print();
-            }, 500);
-          }} data-testid="btn-print-requisition-amounts"><Printer className="w-4 h-4 mr-1" />Print</Button>
+            writeDateEntryPrint(printWindow, requisitionPrintHtml(reportTitle, reportRows, grandTotal.toLocaleString("en-IN", { useGrouping: false, maximumFractionDigits: 2 })), mode);
+          })} data-testid="btn-print-requisition-amounts"><Printer className="w-4 h-4 mr-1" />Print</Button>
           <Button size="sm" variant="outline" onClick={exportExcel} data-testid="btn-export-requisition-amounts">
             <FileDown className="w-4 h-4 mr-1" />Export Excel
           </Button>
@@ -1056,6 +1040,7 @@ function ClientRequisitionAmountTab({ clientId, clientName, month, year, canEdit
 
 function CustomClientYearlySummary({ clientId, clientName, forms, year }: { clientId: number; clientName: string; forms: ClientForm[]; year: number }) {
   const { toast } = useToast();
+  const choosePrint = useDateEntryPrint();
   const tableRef = useRef<HTMLTableElement>(null);
   const { data = [], isLoading } = useQuery<any[]>({
     queryKey: ["/api/client-forms/yearly", year, clientId],
@@ -1088,11 +1073,11 @@ function CustomClientYearlySummary({ clientId, clientName, forms, year }: { clie
       <div className="flex items-center mb-3">
         <div className="text-sm font-semibold">{clientName} — All Forms — Monthly &amp; Yearly Summary ({year})</div>
         <Button variant="outline" size="sm" className="ml-auto" onClick={exportYear}><FileDown className="w-4 h-4 mr-1" />Export Excel</Button>
-        <Button variant="outline" size="sm" className="ml-2" onClick={() => {
-          if (!printTable(`${clientName} — All Forms — Monthly & Yearly Summary (${year})`, tableRef.current)) {
+        <Button variant="outline" size="sm" className="ml-2" onClick={() => choosePrint(mode => {
+          if (!printTable(`${clientName} — All Forms — Monthly & Yearly Summary (${year})`, tableRef.current, mode)) {
             toast({ title: "Print window nahi khula", description: "Browser me pop-up allow karein.", variant: "destructive" });
           }
-        }} data-testid="btn-custom-yearly-print"><Printer className="w-4 h-4 mr-1" />Print</Button>
+        })} data-testid="btn-custom-yearly-print"><Printer className="w-4 h-4 mr-1" />Print</Button>
       </div>
       <div className="overflow-x-auto border rounded-lg">
         <table ref={tableRef} className="w-full text-xs">

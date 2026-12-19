@@ -1,3 +1,4 @@
+import { DateEntryPrintProvider, useDateEntryPrint, openDateEntryPrintWindow, writeDateEntryPrint, type DateEntryPrintMode } from "@/components/date-entry-print";
 import { CiplaStatementPanel } from "./cipla-statement";
 import { RateUpdateDialog } from "@/components/rate-update-dialog";
 import { PEC_DEFAULT_RATES, UBL_YEARLY_RATES } from "@/lib/client-summary-rates";
@@ -169,6 +170,7 @@ function ublRowDefaults(dateStr: string, month: number, year: number): UblRow {
 }
 
 function UblDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: number; loadKey?: number }) {
+  const choosePrint = useDateEntryPrint();
   const qc = useQueryClient();
   const rateQuery = useDateEntryRates("ubl", year);
   const UBL_RATES = rateQuery.data?.find(row => row.month === month)?.rates ?? DATE_ENTRY_RATE_DEFAULTS.ubl;
@@ -301,12 +303,12 @@ function UblDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: nu
     setLocalRows(prev => prev.filter((_, i) => i !== idx));
   };
 
-  const handlePrint = () => {
+  const handlePrint = (mode: DateEntryPrintMode) => {
     const printContent = printRef.current?.innerHTML;
     if (!printContent) return;
-    const win = window.open('', '_blank');
+    const win = openDateEntryPrintWindow();
     if (!win) return;
-    win.document.write(`<html><head><title>UBL Bill Data Sheet</title><style>
+    writeDateEntryPrint(win, `<html><head><title>UBL Bill Data Sheet</title><style>
       *{box-sizing:border-box;}
       body{font-family:"Times New Roman",Times,serif;margin:0;font-size:12pt;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
       h3{text-align:center;margin:2px 0;font-size:13pt;font-weight:bold;}
@@ -319,9 +321,9 @@ function UblDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: nu
       .green-row{background:#90EE90!important;}
       .summary-table{width:45%;margin-left:auto;margin-right:0;margin-top:6px;}
       @media print{@page{margin:5mm;size:A4 portrait;}body{margin:0;}table{page-break-inside:auto;}tr{page-break-inside:avoid;}}
-    </style></head><body>${printContent}</body></html>`);
-    win.document.close();
-    win.print();
+    </style></head><body>${printContent}</body></html>`, mode);
+
+
   };
 
   // Re-ordered UBL1_COLS to put contractorBreakfast at the very end
@@ -526,7 +528,7 @@ function UblDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: nu
           disabled={rows.length > 0 && rows[rows.length-1].entryDate >= billingEnd1}>
           <Plus className="w-4 h-4 mr-1.5"/>Add Row</Button>
         <Button size="sm" onClick={handleSaveAll} className="bg-green-600 text-white h-10 px-4 text-sm" disabled={createMutation.isPending||updateMutation.isPending}><Save className="w-4 h-4 mr-1.5"/>Save All</Button>
-        <Button size="sm" variant="outline" onClick={handlePrint} className="h-10 px-4 text-sm"><Printer className="w-4 h-4 mr-1.5"/>Print</Button>
+        <Button size="sm" variant="outline" onClick={() => choosePrint(handlePrint)} className="h-10 px-4 text-sm"><Printer className="w-4 h-4 mr-1.5"/>Print</Button>
         <Button size="sm" variant="outline" onClick={handleExportExcel1} className="h-10 px-4 text-sm text-green-700 border-green-300 hover:bg-green-50" disabled={rows.length===0}><FileDown className="w-4 h-4 mr-1.5"/>Export Excel</Button>
         <Button size="sm" variant="outline" onClick={()=>importRef1.current?.click()} className="h-10 px-4 text-sm text-blue-700 border-blue-300 hover:bg-blue-50"><FileUp className="w-4 h-4 mr-1.5"/>Import Excel</Button>
         <input ref={importRef1} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImportExcel1}/>
@@ -750,6 +752,7 @@ function lunchRowDefaults(dateStr: string, month: number, year: number): UblLunc
 }
 
 function UblLunchEntryTab({ month, year, loadKey = 0 }: { month: number; year: number; loadKey?: number }) {
+  const choosePrint = useDateEntryPrint();
   const qc = useQueryClient();
   const { toast } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
@@ -900,12 +903,12 @@ function UblLunchEntryTab({ month, year, loadKey = 0 }: { month: number; year: n
     return f1Total !== f2Total;
   });
 
-  const handlePrint = () => {
+  const handlePrint = (mode: DateEntryPrintMode) => {
     const content = printRef.current?.innerHTML;
     if (!content) return;
-    const win = window.open('', '_blank');
+    const win = openDateEntryPrintWindow();
     if (!win) return;
-    win.document.write(`<html><head><title>UBL Lunch Per Day</title><style>
+    writeDateEntryPrint(win, `<html><head><title>UBL Lunch Per Day</title><style>
       body{font-family:Arial,sans-serif;margin:10px;font-size:11px;}
       h3,h4,p{text-align:center;margin:2px 0;}
       table{width:100%;border-collapse:collapse;margin-top:8px;}
@@ -914,9 +917,9 @@ function UblLunchEntryTab({ month, year, loadKey = 0 }: { month: number; year: n
       .orange{background:#ffa500;}
       .total-row{font-weight:bold;background:#e8f0fe;}
       @media print{@page{margin:8mm;size:A4 portrait;}}
-    </style></head><body>${content}</body></html>`);
-    win.document.close();
-    win.print();
+    </style></head><body>${content}</body></html>`, mode);
+
+
   };
 
   const UBL2_COLS = [
@@ -1092,7 +1095,7 @@ function UblLunchEntryTab({ month, year, loadKey = 0 }: { month: number; year: n
           disabled={rows.length > 0 && rows[rows.length-1].entryDate >= billingEnd2}>
           <Plus className="w-4 h-4 mr-1.5"/>Add Row</Button>
         <Button size="sm" onClick={handleSaveAll} className="bg-green-600 text-white h-10 px-4 text-sm" disabled={createMutation.isPending||updateMutation.isPending}><Save className="w-4 h-4 mr-1.5"/>Save All</Button>
-        <Button size="sm" variant="outline" onClick={handlePrint} className="h-10 px-4 text-sm"><Printer className="w-4 h-4 mr-1.5"/>Print</Button>
+        <Button size="sm" variant="outline" onClick={() => choosePrint(handlePrint)} className="h-10 px-4 text-sm"><Printer className="w-4 h-4 mr-1.5"/>Print</Button>
         <Button size="sm" variant="outline" onClick={handleExportExcel2} className="h-10 px-4 text-sm text-green-700 border-green-300 hover:bg-green-50" disabled={rows.length===0}><FileDown className="w-4 h-4 mr-1.5"/>Export Excel</Button>
         <Button size="sm" variant="outline" onClick={()=>importRef2.current?.click()} className="h-10 px-4 text-sm text-blue-700 border-blue-300 hover:bg-blue-50"><FileUp className="w-4 h-4 mr-1.5"/>Import Excel</Button>
         <input ref={importRef2} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImportExcel2}/>
@@ -1299,6 +1302,7 @@ function generateBillingRows<T>(month: number, year: number, defaults: (d: strin
 }
 
 function UnichemSnackTab({ month, year, loadKey = 0 }: { month: number; year: number; loadKey?: number }) {
+  const choosePrint = useDateEntryPrint();
   const qc = useQueryClient();
   const { toast } = useToast();
   const [location, setLocation] = useState<UnichEmLocation>("Main Plant");
@@ -1532,9 +1536,9 @@ function UnichemSnackTab({ month, year, loadKey = 0 }: { month: number; year: nu
     toast({ title: `Saved ${saved} rows` });
   };
 
-  const handlePrintAllLocations = async () => {
+  const handlePrintAllLocations = async (mode: DateEntryPrintMode) => {
     const monthLabel = `${MONTHS[month-1]} - ${year}`;
-    const win = window.open('', '_blank', 'width=900,height=700');
+    const win = openDateEntryPrintWindow('width=900,height=700');
     if (!win) return;
 
     try {
@@ -1694,21 +1698,21 @@ function UnichemSnackTab({ month, year, loadKey = 0 }: { month: number; year: nu
             </tbody>
           </table>
 
-          <script>window.onload=function(){window.print();}<\/script>
+
         </body></html>`;
 
-      win.document.write(html);
-      win.document.close();
+      writeDateEntryPrint(win, html, mode);
+
     } catch (err: any) {
       win.close();
       toast({ title: "Print Failed", description: err.message, variant: "destructive" });
     }
   };
 
-  const handlePrint = () => {
+  const handlePrint = (mode: DateEntryPrintMode) => {
     const monthLabel = `${MONTHS[month-1]} - ${year}`;
     const locationLabel = location;
-    const win = window.open('', '_blank', 'width=900,height=700');
+    const win = openDateEntryPrintWindow('width=900,height=700');
     if (!win) return;
 
     const tableStyle = `border-collapse:collapse;width:100%;font-size:11pt;`;
@@ -1779,13 +1783,13 @@ function UnichemSnackTab({ month, year, loadKey = 0 }: { month: number; year: nu
       return;
     }
 
-    win.document.write(`<html><head><title>Unichem Snacks - ${locationLabel} - ${monthLabel}</title>
+    writeDateEntryPrint(win, `<html><head><title>Unichem Snacks - ${locationLabel} - ${monthLabel}</title>
       <style>@media print{body{margin:10mm;}}</style></head>
       <body style="font-family:Arial,sans-serif;padding:20px;">
         ${allSections}
-        <script>window.onload=function(){window.print();}<\/script>
-      </body></html>`);
-    win.document.close();
+
+      </body></html>`, mode);
+
   };
 
   const totalBreakfast = rows.reduce((s,r)=>s+(r.breakfast||0),0);
@@ -1814,10 +1818,10 @@ function UnichemSnackTab({ month, year, loadKey = 0 }: { month: number; year: nu
           <Button size="sm" onClick={handleSaveAll} disabled={createMutation.isPending || updateMutation.isPending} className="h-9 flex-1 sm:flex-none" data-testid="btn-unichem-save-snack">
             <Save className="w-3.5 h-3.5 mr-1" /> Save All
           </Button>
-          <Button size="sm" variant="outline" onClick={handlePrint} className="h-9 flex-1 sm:flex-none" data-testid="btn-unichem-print-snack">
+          <Button size="sm" variant="outline" onClick={() => choosePrint(handlePrint)} className="h-9 flex-1 sm:flex-none" data-testid="btn-unichem-print-snack">
             <Printer className="w-3.5 h-3.5 mr-1" /> Print
           </Button>
-          <Button size="sm" variant="outline" onClick={handlePrintAllLocations} className="h-9 flex-1 sm:flex-none text-purple-700 border-purple-300 hover:bg-purple-50" data-testid="btn-unichem-print-all-locations">
+          <Button size="sm" variant="outline" onClick={() => choosePrint(handlePrintAllLocations)} className="h-9 flex-1 sm:flex-none text-purple-700 border-purple-300 hover:bg-purple-50" data-testid="btn-unichem-print-all-locations">
             <Printer className="w-3.5 h-3.5 mr-1" /> All Locations Summary
           </Button>
           <Button size="sm" variant="outline" onClick={handleExportExcelSnack} className="h-9 flex-1 sm:flex-none text-green-700 border-green-300 hover:bg-green-50" data-testid="btn-unichem-export-snack">
@@ -2009,6 +2013,7 @@ function unichEmLunchRowDefaults(dateStr: string, month: number, year: number, l
 }
 
 function UnichemMealSubTab({ month, year, location, mealType, loadKey = 0, plateRate = 0, canEdit = true }: { month: number; year: number; location: string; mealType: 'lunch'|'dinner'; loadKey?: number; plateRate?: number; canEdit?: boolean }) {
+  const choosePrint = useDateEntryPrint();
   const qc = useQueryClient();
   const { toast } = useToast();
   const blockedEdit = () => toast({ title: 'Not allowed', description: 'Only an admin can edit previous months.', variant: 'destructive' });
@@ -2264,17 +2269,17 @@ function UnichemMealSubTab({ month, year, location, mealType, loadKey = 0, plate
     setLocalRows(generateMonthRows(month, year, (d, m, y) => unichEmLunchRowDefaults(d, m, y, location, mealType)).map(r => ({ ...r, _dirty: false })));
   };
 
-  const handlePrint = () => {
+  const handlePrint = (mode: DateEntryPrintMode) => {
     const monthLabel = `${MONTHS[month-1]} - ${year}`;
     const clientName = location.toLowerCase().includes('pec') ? 'PEC Ventures Private Limited' : `Unichem Laboratories Ltd - ${location}`;
     const totalBillQty = rows.reduce((s,r)=>s+(r.billQty||0),0);
     const colCount = plateRate > 0 ? 7 : 6;
-    const win = window.open('', '_blank', 'width=900,height=700');
+    const win = openDateEntryPrintWindow('width=900,height=700');
     if (!win) return;
     const thS = `border:1px solid #000;padding:5px 8px;text-align:center;font-weight:bold;`;
     const tdS = `border:1px solid #000;padding:4px 8px;text-align:center;`;
     const altBg = `background:#fce4d6;`;
-    win.document.write(`<html><head><title>${clientName} ${mealLabel} - ${monthLabel}</title>
+    writeDateEntryPrint(win, `<html><head><title>${clientName} ${mealLabel} - ${monthLabel}</title>
       <style>@media print{body{margin:10mm;}}</style></head>
       <body style="font-family:Arial,sans-serif;padding:20px;">
         <table style="border-collapse:collapse;width:100%;font-size:11pt;">
@@ -2311,9 +2316,9 @@ function UnichemMealSubTab({ month, year, location, mealType, loadKey = 0, plate
             </tr>
           </tbody>
         </table>
-        <script>window.onload=function(){window.print();}<\/script>
-      </body></html>`);
-    win.document.close();
+
+      </body></html>`, mode);
+
   };
 
   return (
@@ -2330,7 +2335,7 @@ function UnichemMealSubTab({ month, year, location, mealType, loadKey = 0, plate
         <Button size="sm" onClick={handleSaveAll} disabled={!canEdit || createMutation.isPending || updateMutation.isPending} className="h-9 flex-1 sm:flex-none" data-testid={`btn-unichem-save-${mealType}`}>
           <Save className="w-3.5 h-3.5 mr-1" /> Save All
         </Button>
-        <Button size="sm" variant="outline" onClick={handlePrint} className="h-9 flex-1 sm:flex-none" data-testid={`btn-unichem-print-${mealType}`}>
+        <Button size="sm" variant="outline" onClick={() => choosePrint(handlePrint)} className="h-9 flex-1 sm:flex-none" data-testid={`btn-unichem-print-${mealType}`}>
           <Printer className="w-3.5 h-3.5 mr-1" /> Print
         </Button>
         <Button size="sm" variant="outline" onClick={handleExportExcelMeal} className="h-9 flex-1 sm:flex-none text-green-700 border-green-300 hover:bg-green-50" data-testid={`btn-unichem-export-${mealType}`}>
@@ -2570,6 +2575,7 @@ function ciplaRowDefaults(dateStr: string, month: number, year: number): CiplaRo
 }
 
 function CiplaDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: number; loadKey?: number }) {
+  const choosePrint = useDateEntryPrint();
   const qc = useQueryClient();
   const { toast } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
@@ -2731,12 +2737,12 @@ function CiplaDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: 
   const mDi = machineSummary?.diMachine || 0;
   const curMachineEdit = machineEdit ?? { bf: String(mBf), lu: String(mLu), di: String(mDi) };
 
-  const handlePrint = () => {
+  const handlePrint = (mode: DateEntryPrintMode) => {
     const content = printRef.current?.innerHTML;
     if (!content) return;
-    const win = window.open('','_blank');
+    const win = openDateEntryPrintWindow();
     if (!win) return;
-    win.document.write(`<html><head><title>Cipla Bill Data Sheet</title><style>
+    writeDateEntryPrint(win, `<html><head><title>Cipla Bill Data Sheet</title><style>
       *{box-sizing:border-box;}
       body{font-family:"Times New Roman",Times,serif;margin:0;font-size:12pt;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
       h3{text-align:center;margin:2px 0;font-size:13pt;font-weight:bold;}
@@ -2748,9 +2754,9 @@ function CiplaDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: 
       .orange-row{background:#ffa500!important;}
       .cipla-summary{display:none!important;}
       @media print{@page{margin:5mm;size:A4 portrait;}body{margin:0;}table{page-break-inside:auto;}tr{page-break-inside:avoid;}}
-    </style></head><body>${content}</body></html>`);
-    win.document.close();
-    win.print();
+    </style></head><body>${content}</body></html>`, mode);
+
+
   };
 
   const CIPLA_COLS = [
@@ -2852,19 +2858,19 @@ function CiplaDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: 
   );
 
   const { label: ciplaBillingLabel } = getBillingRange(month, year);
-  const handlePrintSummary = () => {
+  const handlePrintSummary = (mode: DateEntryPrintMode) => {
     const tbl = printRef.current?.querySelector('table[data-summary="1"]');
     if (!tbl) return;
-    const win = window.open('','_blank');
+    const win = openDateEntryPrintWindow();
     if (!win) return;
-    win.document.write(`<html><head><title>Cipla Manual vs Machine Summary</title><style>
+    writeDateEntryPrint(win, `<html><head><title>Cipla Manual vs Machine Summary</title><style>
       body{font-family:"Times New Roman",Times,serif;margin:10mm;font-size:12pt;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
       h3,h4,p{text-align:center;margin:2px 0;}
       table{width:70%!important;margin:12px auto 0 auto!important;border-collapse:collapse;}
       @media print{@page{size:A4 portrait;margin:10mm;}}
-    </style></head><body><h3>DJ Hospitality &amp; Facility Management Pvt Ltd</h3><h4>Cipla Limited Unit 1</h4><p>Manual vs Machine Summary � ${ciplaBillingLabel}</p>${tbl.outerHTML.replace("cipla-summary","")}</body></html>`);
-    win.document.close();
-    win.onload = () => win.print();
+    </style></head><body><h3>DJ Hospitality &amp; Facility Management Pvt Ltd</h3><h4>Cipla Limited Unit 1</h4><p>Manual vs Machine Summary � ${ciplaBillingLabel}</p>${tbl.outerHTML.replace("cipla-summary","")}</body></html>`, mode);
+
+
   };
 
   const handleExportSummary = async () => {
@@ -3018,9 +3024,9 @@ function CiplaDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: 
           disabled={rows.length > 0 && rows[rows.length-1].entryDate >= billingEnd3}>
           <Plus className="w-4 h-4 mr-1.5"/>Add Row</Button>
         <Button size="sm" onClick={handleSaveAll} className="bg-green-600 text-white h-10 px-4 text-sm" disabled={createMutation.isPending||updateMutation.isPending}><Save className="w-4 h-4 mr-1.5"/>Save All</Button>
-        <Button size="sm" variant="outline" onClick={handlePrint} className="h-10 px-4 text-sm"><Printer className="w-4 h-4 mr-1.5"/>Print</Button>
+        <Button size="sm" variant="outline" onClick={() => choosePrint(handlePrint)} className="h-10 px-4 text-sm"><Printer className="w-4 h-4 mr-1.5"/>Print</Button>
         <Button size="sm" variant="outline" onClick={handleExportExcel3} className="h-10 px-4 text-sm text-green-700 border-green-300 hover:bg-green-50" disabled={rows.length===0}><FileDown className="w-4 h-4 mr-1.5"/>Export Excel</Button>
-        <Button size="sm" variant="outline" onClick={handlePrintSummary} className="h-10 px-4 text-sm"><Printer className="w-4 h-4 mr-1.5"/>Print Summary</Button>
+        <Button size="sm" variant="outline" onClick={() => choosePrint(handlePrintSummary)} className="h-10 px-4 text-sm"><Printer className="w-4 h-4 mr-1.5"/>Print Summary</Button>
         <Button size="sm" variant="outline" onClick={handleExportSummary} className="h-10 px-4 text-sm text-green-700 border-green-300 hover:bg-green-50"><FileDown className="w-4 h-4 mr-1.5"/>Summary Excel</Button>
         <Button size="sm" variant="outline" onClick={()=>importRef3.current?.click()} className="h-10 px-4 text-sm text-blue-700 border-blue-300 hover:bg-blue-50"><FileUp className="w-4 h-4 mr-1.5"/>Import Excel</Button>
         <input ref={importRef3} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImportExcel3}/>
@@ -3321,6 +3327,7 @@ const EXEC_SNACK_FIELDS: (keyof ExecSnackRow)[] = ['snacks', 'biscuit', 'chips',
 const EXEC_SNACK_LABELS = ['Snacks', 'Biscuit', 'Chips', 'Cold Drink & Water', 'Shift Officer Breakfast'];
 
 function HulKpfExecSnacksTab({ month, year, loadKey = 0 }: { month: number; year: number; loadKey?: number }) {
+  const choosePrint = useDateEntryPrint();
   const qc = useQueryClient();
   const { toast } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
@@ -3508,12 +3515,12 @@ function HulKpfExecSnacksTab({ month, year, loadKey = 0 }: { month: number; year
     setLocalRows(generateRows([]));
   };
 
-  const handlePrint = () => {
+  const handlePrint = (mode: DateEntryPrintMode) => {
     const printContent = printRef.current?.innerHTML;
     if (!printContent) return;
-    const win = window.open('', '_blank');
+    const win = openDateEntryPrintWindow();
     if (!win) return;
-    win.document.write(`<html><head><title>HUL KPF Exec Snacks</title><style>
+    writeDateEntryPrint(win, `<html><head><title>HUL KPF Exec Snacks</title><style>
       *{box-sizing:border-box;}body{font-family:"Times New Roman",Times,serif;margin:0;font-size:11pt;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
       h3,h4,p{text-align:center;margin:2px 0;}
       table{width:100%;border-collapse:collapse;margin-top:6px;}
@@ -3522,8 +3529,8 @@ function HulKpfExecSnacksTab({ month, year, loadKey = 0 }: { month: number; year
       .sun-row{background:#ffb380!important;}
       .total-row{font-weight:bold;background:#f0f0f0!important;}
       @media print{@page{margin:8mm;size:A4 portrait;}body{margin:0;}}
-    </style></head><body>${printContent}</body></html>`);
-    win.document.close(); win.print();
+    </style></head><body>${printContent}</body></html>`, mode);
+
   };
 
   const handleExportExcel = async () => {
@@ -3594,7 +3601,7 @@ function HulKpfExecSnacksTab({ month, year, loadKey = 0 }: { month: number; year
           <Button size="sm" onClick={handleSaveAll} disabled={createMutation.isPending||updateMutation.isPending} className="h-9 bg-green-600 hover:bg-green-700 text-white" data-testid="btn-exec-save-all">
             <Save className="w-3.5 h-3.5 mr-1"/>Save All
           </Button>
-          <Button size="sm" variant="outline" onClick={handlePrint} className="h-9" data-testid="btn-exec-print">
+          <Button size="sm" variant="outline" onClick={() => choosePrint(handlePrint)} className="h-9" data-testid="btn-exec-print">
             <Printer className="w-3.5 h-3.5 mr-1"/>Print
           </Button>
           <Button size="sm" variant="outline" onClick={handleExportExcel} className="h-9 text-green-700 border-green-300 hover:bg-green-50" data-testid="btn-exec-export">
@@ -3751,6 +3758,7 @@ function emptySpecialRow(slNo: number, month: number, year: number): SpecialOrde
 }
 
 function SpecialOrderTab({ month, year, apiPath, title, splitByCategory = false }: { month: number; year: number; apiPath: string; title: string; splitByCategory?: boolean }) {
+  const choosePrint = useDateEntryPrint();
   const qc = useQueryClient();
   const { toast } = useToast();
   const [rows, setRows] = useState<SpecialOrderRow[]>([emptySpecialRow(1, month, year)]);
@@ -3918,7 +3926,7 @@ function SpecialOrderTab({ month, year, apiPath, title, splitByCategory = false 
     } catch (err: any) { toast({ title: 'Export failed', description: err.message, variant: 'destructive' }); }
   };
 
-  const handlePrint = () => {
+  const handlePrint = (mode: DateEntryPrintMode) => {
     const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
     const th = 'border:1px solid #94a3b8;padding:6px 10px;font-size:10px;text-align:center;background:#3b82f6;color:#fff;font-weight:bold;';
     const td = (i: number) => `border:1px solid #e2e8f0;padding:5px 8px;font-size:10px;background:${i%2===0?'#f8fafc':'#fff'};`;
@@ -3971,12 +3979,13 @@ function SpecialOrderTab({ month, year, apiPath, title, splitByCategory = false 
     } else {
       sections = [renderSection(rows, `${title} — ${MONTHS[month-1]} ${year}`)];
     }
-    const win = window.open('', '_blank');
-    win?.document.write(`<html><head><title>${title}</title><style>body{font-family:Arial,sans-serif;margin:16px;}table{border-collapse:collapse;width:100%;margin-bottom:18px;}h3{page-break-after:avoid;}tr{page-break-inside:avoid;}</style></head>
+    const win = openDateEntryPrintWindow();
+    if (!win) return;
+    writeDateEntryPrint(win, `<html><head><title>${title}</title><style>body{font-family:Arial,sans-serif;margin:16px;}table{border-collapse:collapse;width:100%;margin-bottom:18px;}h3{page-break-after:avoid;}tr{page-break-inside:avoid;}</style></head>
     <body>
       ${sections.join('')}
-    </body></html>`);
-    win?.document.close(); win?.print();
+    </body></html>`, mode);
+
   };
 
   const grandTotal = rows.reduce((s, r) => s + Number(r.total), 0);
@@ -3991,7 +4000,7 @@ function SpecialOrderTab({ month, year, apiPath, title, splitByCategory = false 
           <p className="text-xs text-muted-foreground">{MONTHS[month-1]} {year}</p>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <Button size="sm" variant="outline" onClick={handlePrint} className="h-8 text-xs gap-1">
+          <Button size="sm" variant="outline" onClick={() => choosePrint(handlePrint)} className="h-8 text-xs gap-1">
             🖨️ Print
           </Button>
           <Button size="sm" variant="outline" onClick={handleExportExcel} className="h-8 text-xs gap-1 text-green-700 border-green-300 hover:bg-green-50">
@@ -4119,6 +4128,7 @@ function SpecialOrderTab({ month, year, apiPath, title, splitByCategory = false 
 }
 
 function HulSnackSupplyTab({ month, year }: { month: number; year: number }) {
+  const choosePrint = useDateEntryPrint();
   const qc = useQueryClient();
   const { toast } = useToast();
   const rateQuery = useDateEntryRates("hul", year);
@@ -4240,15 +4250,16 @@ function HulSnackSupplyTab({ month, year }: { month: number; year: number }) {
     } catch (err: any) { toast({ title: 'Export failed', description: err.message, variant: 'destructive' }); }
   };
 
-  const print = () => {
+  const print = (mode: DateEntryPrintMode) => {
     const cell = 'border:1px solid #333;padding:3px 8px;text-align:center;font-size:11px;';
     const body = rows.map((r, i) => {
       const dn = dayName(i + 1);
       const bg = dn === 'Sun' ? 'background:#f4b084;' : dn === 'Sat' ? 'background:#fce4d6;' : '';
       return `<tr style="${bg}"><td style="${cell}">${dispDate(i + 1)}</td><td style="${cell}">${dn}</td><td style="${cell}">${r.chips}</td><td style="${cell}">${r.biscuit}</td><td style="${cell}">${r.sugar}</td></tr>`;
     }).join('');
-    const win = window.open('', '_blank');
-    win?.document.write(`<html><head><title>TEC Snacks Supply</title></head><body style="font-family:Arial,sans-serif;margin:16px;">
+    const win = openDateEntryPrintWindow();
+    if (!win) return;
+    writeDateEntryPrint(win, `<html><head><title>TEC Snacks Supply</title></head><body style="font-family:Arial,sans-serif;margin:16px;">
       <h3 style="text-align:center;margin:0;border:1px solid #333;padding:6px;">DJ Hospitality &amp; Facility Management Pvt. Ltd.</h3>
       <p style="text-align:center;margin:0;border:1px solid #333;border-top:0;padding:3px;font-size:11px;font-weight:bold;">Snacks For Sugar Supply — ${MONTHS[month-1]} ${year}</p>
       <table style="border-collapse:collapse;width:100%;">
@@ -4258,8 +4269,8 @@ function HulSnackSupplyTab({ month, year }: { month: number; year: number }) {
           <tr><td style="${cell}" colspan="2">Rate (₹)</td><td style="${cell}">${supplyRates.snackSupplyChips}</td><td style="${cell}">${supplyRates.snackSupplyBiscuit}</td><td style="${cell}">${sugarRateNum}</td></tr>
           <tr><td style="${cell}" colspan="2">Amount (₹)</td><td style="${cell}">${money(chipsAmt)}</td><td style="${cell}">${money(biscuitAmt)}</td><td style="${cell}">${money(sugarAmt)}</td></tr>
           <tr style="font-weight:bold;"><td style="${cell}" colspan="4">Grand Total (₹)</td><td style="${cell}">${money(grandAmt)}</td></tr></tfoot>
-      </table></body></html>`);
-    win?.document.close(); win?.print();
+      </table></body></html>`, mode);
+
   };
 
   const importRef = useRef<HTMLInputElement>(null);
@@ -4388,7 +4399,7 @@ function HulSnackSupplyTab({ month, year }: { month: number; year: number }) {
           <Button size="sm" onClick={save} disabled={saving} className="h-8 text-xs bg-blue-700 hover:bg-blue-800" data-testid="btn-save-snack-supply">
             {saving ? '⏳ Saving…' : '💾 Save All'}
           </Button>
-          <Button size="sm" variant="outline" onClick={print} className="h-8 text-xs">🖨️ Print</Button>
+          <Button size="sm" variant="outline" onClick={() => choosePrint(print)} className="h-8 text-xs">🖨️ Print</Button>
           <Button size="sm" variant="outline" onClick={exportExcel} className="h-8 text-xs text-green-700 border-green-300 hover:bg-green-50">📊 Export Excel</Button>
           <Button size="sm" variant="outline" onClick={downloadTemplate} className="h-8 text-xs text-purple-700 border-purple-300 hover:bg-purple-50" data-testid="btn-snack-template">
             <FileDown className="w-3.5 h-3.5 mr-1"/>Template
@@ -4481,6 +4492,7 @@ function HulSnackSupplyTab({ month, year }: { month: number; year: number }) {
 }
 
 function HulLocationTab({ month, year, location, loadKey = 0 }: { month: number; year: number; location: string; loadKey?: number }) {
+  const choosePrint = useDateEntryPrint();
   const qc = useQueryClient();
   const { toast } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
@@ -4728,12 +4740,12 @@ function HulLocationTab({ month, year, location, loadKey = 0 }: { month: number;
     setLocalRows(generateRows([]));
   };
 
-  const handlePrint = () => {
+  const handlePrint = (mode: DateEntryPrintMode) => {
     const printContent = printRef.current?.innerHTML;
     if (!printContent) return;
-    const win = window.open('', '_blank');
+    const win = openDateEntryPrintWindow();
     if (!win) return;
-    win.document.write(`<html><head><title>HUL ${location} Data Sheet</title><style>
+    writeDateEntryPrint(win, `<html><head><title>HUL ${location} Data Sheet</title><style>
       *{box-sizing:border-box;}body{font-family:"Times New Roman",Times,serif;margin:0;font-size:11pt;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
       h3,h4,p{text-align:center;margin:2px 0;}
       table{width:100%;border-collapse:collapse;margin-top:6px;}
@@ -4743,8 +4755,8 @@ function HulLocationTab({ month, year, location, loadKey = 0 }: { month: number;
       .sun-row{background:#ffa500!important;}
       .total-row{font-weight:bold;background:#e8f0fe!important;}
       @media print{@page{margin:5mm;size:A4 landscape;}body{margin:0;}}
-    </style></head><body>${printContent}</body></html>`);
-    win.document.close(); win.print();
+    </style></head><body>${printContent}</body></html>`, mode);
+
   };
 
   const handleExportExcel = async () => {
@@ -4829,7 +4841,7 @@ function HulLocationTab({ month, year, location, loadKey = 0 }: { month: number;
           <Button size="sm" onClick={handleSaveAll} disabled={createMutation.isPending || updateMutation.isPending} className="h-9 bg-green-600 hover:bg-green-700 text-white" data-testid="btn-hul-save-all">
             <Save className="w-3.5 h-3.5 mr-1"/>Save All
           </Button>
-          <Button size="sm" variant="outline" onClick={handlePrint} className="h-9" data-testid="btn-hul-print">
+          <Button size="sm" variant="outline" onClick={() => choosePrint(handlePrint)} className="h-9" data-testid="btn-hul-print">
             <Printer className="w-3.5 h-3.5 mr-1"/>Print
           </Button>
           <Button size="sm" variant="outline" onClick={handleExportExcel} className="h-9 text-green-700 border-green-300 hover:bg-green-50" disabled={rows.length===0} data-testid="btn-hul-export">
@@ -4989,6 +5001,7 @@ function HulLocationTab({ month, year, location, loadKey = 0 }: { month: number;
 // UBL SUMMARY TAB
 // ============================================================
 function UblSummaryTab({ month, year }: { month: number; year: number }) {
+  const choosePrint = useDateEntryPrint();
   const { toast } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
   const [viewMode, setViewMode] = useState<'monthly' | 'yearly'>('monthly');
@@ -5042,19 +5055,19 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
   const tdS = (sun?: boolean): React.CSSProperties => ({ background: sun ? '#ffb380' : undefined, border:'1px solid #ddd', padding:'2px 5px', textAlign:'center', fontSize:10 });
   const tdTot: React.CSSProperties = { background:'#e8f0fe', border:'1px solid #333', padding:'3px 6px', textAlign:'center', fontWeight:'bold', fontSize:10 };
 
-  const handlePrint = () => {
+  const handlePrint = (mode: DateEntryPrintMode) => {
     const content = printRef.current?.innerHTML;
     if (!content) return;
-    const win = window.open('', '_blank');
+    const win = openDateEntryPrintWindow();
     if (!win) return;
-    win.document.write(`<html><head><title>UBL Summary ${viewMode === 'yearly' ? yearLabel : monthLabel}</title><style>
+    writeDateEntryPrint(win, `<html><head><title>UBL Summary ${viewMode === 'yearly' ? yearLabel : monthLabel}</title><style>
       *{box-sizing:border-box;}body{font-family:"Times New Roman",Times,serif;margin:0;font-size:11pt;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
       h3,h4,p{text-align:center;margin:2px 0;}
       table{width:100%;border-collapse:collapse;margin-top:4px;margin-bottom:10px;}
       th,td{border:1px solid #333;padding:2px 4px;text-align:center;font-size:10pt;}
       @media print{@page{margin:5mm;size:A4 landscape;}body{margin:0;}}
-    </style></head><body>${content}</body></html>`);
-    win.document.close(); win.print();
+    </style></head><body>${content}</body></html>`, mode);
+
   };
 
   const handleExportExcel = async () => {
@@ -5188,7 +5201,7 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
         )}
         <span className="text-sm font-semibold text-gray-600">UBL {viewMode === 'yearly' ? `Yearly Summary — ${yearLabel}` : `Monthly Summary — ${monthLabel}`}</span>
         <div className="flex gap-2 ml-auto">
-          <button onClick={handlePrint} className="px-3 py-1.5 border rounded text-xs font-medium flex items-center gap-1 hover:bg-gray-50" data-testid="btn-ubl-summary-print"><Printer className="w-3.5 h-3.5"/>Print</button>
+          <button onClick={() => choosePrint(handlePrint)} className="px-3 py-1.5 border rounded text-xs font-medium flex items-center gap-1 hover:bg-gray-50" data-testid="btn-ubl-summary-print"><Printer className="w-3.5 h-3.5"/>Print</button>
           <button onClick={handleExportExcel} className="px-3 py-1.5 border rounded text-xs font-medium flex items-center gap-1 text-amber-700 border-amber-300 hover:bg-amber-50" data-testid="btn-ubl-summary-export"><FileDown className="w-3.5 h-3.5"/>Export Excel</button>
         </div>
       </div>
@@ -5428,6 +5441,7 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
 // CIPLA SUMMARY TAB
 // ============================================================
 function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
+  const choosePrint = useDateEntryPrint();
   const { toast } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
   const [viewMode, setViewMode] = useState<'monthly' | 'yearly'>('monthly');
@@ -5480,17 +5494,17 @@ function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
   const tdS = (sun?: boolean): React.CSSProperties => ({ background: sun ? '#ffb380' : undefined, border:'1px solid #ddd', padding:'2px 5px', textAlign:'center', fontSize:10 });
   const tdTot: React.CSSProperties = { background:'#e8f0fe', border:'1px solid #333', padding:'3px 6px', textAlign:'center', fontWeight:'bold', fontSize:10 };
 
-  const handlePrint = () => {
+  const handlePrint = (mode: DateEntryPrintMode) => {
     const content = printRef.current?.innerHTML;
     if (!content) return;
-    const win = window.open('', '_blank');
+    const win = openDateEntryPrintWindow();
     if (!win) return;
-    win.document.write(`<html><head><title>Cipla Summary ${viewMode === 'yearly' ? yearLabel : monthLabel}</title><style>
+    writeDateEntryPrint(win, `<html><head><title>Cipla Summary ${viewMode === 'yearly' ? yearLabel : monthLabel}</title><style>
       *{box-sizing:border-box;}body{font-family:"Times New Roman",Times,serif;margin:0;font-size:11pt;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
       table{width:100%;border-collapse:collapse;margin-bottom:10px;}th,td{border:1px solid #333;padding:2px 4px;text-align:center;font-size:10pt;}
       @media print{@page{margin:5mm;size:A4 landscape;}body{margin:0;}}
-    </style></head><body>${content}</body></html>`);
-    win.document.close(); win.print();
+    </style></head><body>${content}</body></html>`, mode);
+
   };
 
   const handleExportExcel = async () => {
@@ -5568,7 +5582,7 @@ function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
         )}
         <span className="text-sm font-semibold text-gray-600">Cipla {viewMode === 'yearly' ? `Yearly Summary — ${yearLabel}` : `Monthly Summary — ${monthLabel}`}</span>
         <div className="flex gap-2 ml-auto">
-          <button onClick={handlePrint} className="px-3 py-1.5 border rounded text-xs font-medium flex items-center gap-1 hover:bg-gray-50" data-testid="btn-cipla-summary-print"><Printer className="w-3.5 h-3.5"/>Print</button>
+          <button onClick={() => choosePrint(handlePrint)} className="px-3 py-1.5 border rounded text-xs font-medium flex items-center gap-1 hover:bg-gray-50" data-testid="btn-cipla-summary-print"><Printer className="w-3.5 h-3.5"/>Print</button>
           <button onClick={handleExportExcel} className="px-3 py-1.5 border rounded text-xs font-medium flex items-center gap-1 text-indigo-700 border-indigo-300 hover:bg-indigo-50" data-testid="btn-cipla-summary-export"><FileDown className="w-3.5 h-3.5"/>Export Excel</button>
         </div>
       </div>
@@ -5816,6 +5830,7 @@ function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
 // UNICHEM SUMMARY TAB
 // ============================================================
 function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
+  const choosePrint = useDateEntryPrint();
   const { toast } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
   const [viewMode, setViewMode] = useState<'monthly' | 'yearly'>('monthly');
@@ -5884,17 +5899,17 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
   const tdS = (sun?: boolean): React.CSSProperties => ({ background: sun ? '#ffb380' : undefined, border:'1px solid #ddd', padding:'2px 5px', textAlign:'center', fontSize:10 });
   const tdTot: React.CSSProperties = { background:'#e8f0fe', border:'1px solid #333', padding:'3px 6px', textAlign:'center', fontWeight:'bold', fontSize:10 };
 
-  const handlePrint = () => {
+  const handlePrint = (mode: DateEntryPrintMode) => {
     const content = printRef.current?.innerHTML;
     if (!content) return;
-    const win = window.open('', '_blank');
+    const win = openDateEntryPrintWindow();
     if (!win) return;
-    win.document.write(`<html><head><title>Unichem Summary ${viewMode === 'yearly' ? yearLabel : monthLabel}</title><style>
+    writeDateEntryPrint(win, `<html><head><title>Unichem Summary ${viewMode === 'yearly' ? yearLabel : monthLabel}</title><style>
       *{box-sizing:border-box;}body{font-family:"Times New Roman",Times,serif;margin:0;font-size:11pt;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
       table{width:100%;border-collapse:collapse;margin-bottom:10px;}th,td{border:1px solid #333;padding:2px 4px;text-align:center;font-size:10pt;}
       @media print{@page{margin:5mm;size:A4 landscape;}body{margin:0;}}
-    </style></head><body>${content}</body></html>`);
-    win.document.close(); win.print();
+    </style></head><body>${content}</body></html>`, mode);
+
   };
 
   const handleExportExcel = async () => {
@@ -6009,7 +6024,7 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
         )}
         <span className="text-sm font-semibold text-gray-600">Unichem {viewMode === 'yearly' ? `Yearly Summary — ${yearLabel}` : `Monthly Summary — ${monthLabel}`}</span>
         <div className="flex gap-2 ml-auto">
-          <button onClick={handlePrint} className="px-3 py-1.5 border rounded text-xs font-medium flex items-center gap-1 hover:bg-gray-50" data-testid="btn-unichem-summary-print"><Printer className="w-3.5 h-3.5"/>Print</button>
+          <button onClick={() => choosePrint(handlePrint)} className="px-3 py-1.5 border rounded text-xs font-medium flex items-center gap-1 hover:bg-gray-50" data-testid="btn-unichem-summary-print"><Printer className="w-3.5 h-3.5"/>Print</button>
           <button onClick={handleExportExcel} className="px-3 py-1.5 border rounded text-xs font-medium flex items-center gap-1 text-teal-700 border-teal-300 hover:bg-teal-50" data-testid="btn-unichem-summary-export"><FileDown className="w-3.5 h-3.5"/>Export Excel</button>
         </div>
       </div>
@@ -6220,6 +6235,7 @@ type YearlyMealRow = { month: number; breakfast: number; lunch: number; eveningS
 type YearlyExecRow = { month: number; snacks: number; biscuit: number; chips: number; coldDrinkWater: number; shiftOfficerBreakfast: number };
 
 function HulSummaryTab({ month, year }: { month: number; year: number }) {
+  const choosePrint = useDateEntryPrint();
   const { toast } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
   const [viewMode, setViewMode] = useState<'monthly' | 'yearly'>('monthly');
@@ -6449,19 +6465,19 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
     </div>
   );
 
-  const handlePrint = () => {
+  const handlePrint = (mode: DateEntryPrintMode) => {
     const content = printRef.current?.innerHTML;
     if (!content) return;
-    const win = window.open('', '_blank');
+    const win = openDateEntryPrintWindow();
     if (!win) return;
-    win.document.write(`<html><head><title>HUL Summary ${monthLabel}</title><style>
+    writeDateEntryPrint(win, `<html><head><title>HUL Summary ${monthLabel}</title><style>
       *{box-sizing:border-box;}body{font-family:"Times New Roman",Times,serif;margin:0;font-size:11pt;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
       h3,h4,p{text-align:center;margin:2px 0;}
       table{width:100%;border-collapse:collapse;margin-top:4px;margin-bottom:10px;}
       th,td{border:1px solid #333;padding:2px 4px;text-align:center;font-size:10pt;}
       @media print{@page{margin:5mm;size:A4 landscape;}body{margin:0;}}
-    </style></head><body>${content}</body></html>`);
-    win.document.close(); win.print();
+    </style></head><body>${content}</body></html>`, mode);
+
   };
 
   const handleExportExcel = async () => {
@@ -6729,7 +6745,7 @@ function HulSummaryTab({ month, year }: { month: number; year: number }) {
         {viewMode === 'monthly' && <span className="text-sm font-semibold text-gray-600">HUL Monthly Summary — {monthLabel}</span>}
         {viewMode === 'yearly' && <span className="text-sm font-semibold text-gray-600">HUL Yearly Summary — {yearLabel}</span>}
         <div className="flex flex-wrap gap-2 ml-auto">
-          <Button size="sm" variant="outline" onClick={handlePrint} className="h-9" data-testid="btn-hul-summary-print">
+          <Button size="sm" variant="outline" onClick={() => choosePrint(handlePrint)} className="h-9" data-testid="btn-hul-summary-print">
             <Printer className="w-3.5 h-3.5 mr-1"/>Print
           </Button>
           <Button size="sm" variant="outline" onClick={handleExportExcel} className="h-9 text-green-700 border-green-300 hover:bg-green-50" data-testid="btn-hul-summary-export">
@@ -7909,6 +7925,7 @@ function generatePecMonthRows(month: number, year: number, saved: any[]): PecRow
 }
 
 function PecVenturesTab({ month, year, loadKey = 0 }: { month: number; year: number; loadKey?: number }) {
+  const choosePrint = useDateEntryPrint();
   const { toast } = useToast();
   const qc = useQueryClient();
   const n = (v: any) => typeof v === 'number' ? v : Number(v) || 0;
@@ -8249,7 +8266,7 @@ function PecVenturesTab({ month, year, loadKey = 0 }: { month: number; year: num
     }
   };
 
-  const handlePrint = () => {
+  const handlePrint = (mode: DateEntryPrintMode) => {
     const MN = ["January","February","March","April","May","June","July","August","September","October","November","December"];
     const fq = (v: number) => v === 0 ? '' : v % 1 === 0 ? String(v) : v.toFixed(3).replace(/\.?0+$/, '');
     const fa = (v: number) => v === 0 ? '' : v.toFixed(2);
@@ -8409,10 +8426,10 @@ function PecVenturesTab({ month, year, loadKey = 0 }: { month: number; year: num
       </tr>
       <tr><td colspan="${totalColspan}" style="text-align:right;font-weight:bold;font-size:10px;border:1px solid #000;padding:4px;background:#fff2cc;">Grand Total: ₹${fa(grandTotal)}</td></tr>
     </table>
-    <script>window.onload=()=>{window.print();}</script>
+
     </body></html>`;
-    const w = window.open('', '_blank');
-    if (w) { w.document.write(html); w.document.close(); }
+    const w = openDateEntryPrintWindow();
+    if (w) { writeDateEntryPrint(w, html, mode);  }
   };
 
   const totals = rows.reduce((acc, r) => ({
@@ -8464,7 +8481,7 @@ function PecVenturesTab({ month, year, loadKey = 0 }: { month: number; year: num
           {isSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
           {isSaving ? "Saving..." : "Save"}
         </Button>
-        <Button onClick={handlePrint} disabled={changedRateKeys.length > 0} variant="outline" className="h-8 px-4 text-sm gap-2" data-testid="btn-pec-print">
+        <Button onClick={() => choosePrint(handlePrint)} disabled={changedRateKeys.length > 0} variant="outline" className="h-8 px-4 text-sm gap-2" data-testid="btn-pec-print">
           <Printer className="w-3 h-3" /> Print
         </Button>
         <Button onClick={handleExportExcelPec} disabled={changedRateKeys.length > 0} variant="outline" className="h-8 px-4 text-sm gap-2 text-green-700 border-green-300 hover:bg-green-50" data-testid="btn-pec-export">
@@ -9051,6 +9068,10 @@ const CLIENT_OPTIONS = [
 ];
 
 export function DateEntryTab() {
+  return <DateEntryPrintProvider><DateEntryContent /></DateEntryPrintProvider>;
+}
+
+function DateEntryContent() {
   const now = new Date();
   const { data: currentUser } = useCurrentUser();
   const { tr } = useLang();

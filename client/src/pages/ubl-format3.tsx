@@ -1,3 +1,4 @@
+import { useDateEntryPrint, openDateEntryPrintWindow, writeDateEntryPrint, type DateEntryPrintMode } from "@/components/date-entry-print";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,7 @@ function parseImportDate(v: any): string {
 }
 
 export function UblFormat3Tab({ month, year, loadKey = 0 }: { month: number; year: number; loadKey?: number }) {
+  const choosePrint = useDateEntryPrint();
   const qc = useQueryClient();
   const { toast } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
@@ -207,11 +209,11 @@ export function UblFormat3Tab({ month, year, loadKey = 0 }: { month: number; yea
 
   const printable = [...enabledMeals].map(m => MEALS.find(x => x.key === m)!).filter(m => m && hasData(m.key));
 
-  const handlePrint = () => {
+  const handlePrint = (mode: DateEntryPrintMode) => {
     if (!printable.length) { toast({ title: "Nothing to print", description: "No Format 3 data in this period." }); return; }
     const html = printRef.current?.innerHTML; if (!html) return;
-    const win = window.open("", "_blank"); if (!win) return;
-    win.document.write(`<html><head><title>UBL Format 3</title><style>
+    const win = openDateEntryPrintWindow(); if (!win) return;
+    writeDateEntryPrint(win, `<html><head><title>UBL Format 3</title><style>
       body{font-family:"Times New Roman",serif;margin:0;font-size:11pt;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
       h3,h4,p{text-align:center;margin:2px 0;}
       table{width:100%;border-collapse:collapse;margin:6px 0 14px;}
@@ -220,8 +222,8 @@ export function UblFormat3Tab({ month, year, loadKey = 0 }: { month: number; yea
       .tot{font-weight:bold;background:#e8f0fe!important;}
       .pb{page-break-after:always;}
       @media print{@page{margin:5mm;size:A4 portrait;}tr{page-break-inside:avoid;}}
-    </style></head><body>${html}</body></html>`);
-    win.document.close(); win.print();
+    </style></head><body>${html}</body></html>`, mode);
+
   };
 
   const periodLabel = `${fmt(dates[0])} – ${fmt(dates[dates.length - 1])}`;
@@ -247,7 +249,7 @@ export function UblFormat3Tab({ month, year, loadKey = 0 }: { month: number; yea
       <div className="flex flex-wrap gap-2 mb-3">
         <Button size="sm" onClick={saveAll} className="bg-green-600 text-white h-10 px-4 text-sm" disabled={saveMut.isPending}><Save className="w-4 h-4 mr-1.5" />Save All</Button>
         <Button size="sm" variant="outline" onClick={() => setShowAdd(s => !s)} className="h-10 px-4 text-sm"><Plus className="w-4 h-4 mr-1.5" />Add Contractor</Button>
-        <Button size="sm" variant="outline" onClick={handlePrint} className="h-10 px-4 text-sm"><Printer className="w-4 h-4 mr-1.5" />Print</Button>
+        <Button size="sm" variant="outline" onClick={() => choosePrint(handlePrint)} className="h-10 px-4 text-sm"><Printer className="w-4 h-4 mr-1.5" />Print</Button>
         <Button size="sm" variant="outline" onClick={exportExcel} className="h-10 px-4 text-sm text-green-700 border-green-300" disabled={!active.length}><FileDown className="w-4 h-4 mr-1.5" />Export Excel</Button>
         <Button size="sm" variant="outline" onClick={() => importRef.current?.click()} className="h-10 px-4 text-sm text-blue-700 border-blue-300" disabled={!active.length}><FileUp className="w-4 h-4 mr-1.5" />Import Excel</Button>
         <input ref={importRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={importExcel} />
