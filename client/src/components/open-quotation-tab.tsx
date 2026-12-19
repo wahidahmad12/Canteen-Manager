@@ -237,11 +237,12 @@ export function OpenQuotationTab() {
       ${q.remarks ? `<p><b>Remarks:</b> ${esc(q.remarks)}</p>` : ""}
       ${q.poNumber ? `<p><b>PO Reference:</b> ${esc(q.poNumber)}${q.poDate ? ` dated ${fmtDate(q.poDate)}` : ""}</p>` : ""}
       <p style="margin-top:14px;">We hope you will find our rates competitive and look forward to your valued order.</p>
-      <p style="margin-top:36px;">Thanking you,</p>
-      <div style="margin-top:40px;text-align:right;min-height:120px;">
-        ${signatureMode === "stamp" ? `<img src="${signaturePath}" alt="Stamp and signature" style="width:190px;height:auto;display:block;margin:0 0 2px auto;" />` : ""}
+      <div style="margin-top:36px;break-inside:avoid;">
+        <p>Thanking you,</p>
+        <div style="margin-top:${signatureMode === "blank" ? "40px" : "8px"};min-height:120px;">
+        ${signatureMode === "stamp" ? `<img src="${signaturePath}" alt="Stamp and signature" style="width:190px;height:auto;display:block;margin:0 0 2px;" />` : ""}
         ${signatureMode === "dsc" ? `
-        <div style="border:1px dashed #444;margin:0 0 4px auto;width:230px;padding:5px 8px;text-align:left;">
+        <div style="border:1px dashed #444;margin:0 0 4px;width:230px;padding:5px 8px;text-align:left;">
           <div style="font-size:10px;font-weight:700;">Digitally signed by</div>
           <div style="font-size:11px;font-weight:700;">WAHID AHMED</div>
           <div style="font-size:9px;">for DJ Hospitality &amp; Facility Management Private Limited</div>
@@ -249,6 +250,7 @@ export function OpenQuotationTab() {
         </div>` : ""}
         <p style="margin:0;font-size:11px;">Authorised Signature for</p>
         <p style="margin:0;font-weight:700;font-size:11px;">DJ Hospitality &amp; Facility Management Private Limited</p>
+        </div>
       </div>
     `;
     const w = window.open("", "_blank");
