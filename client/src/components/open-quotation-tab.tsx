@@ -11,6 +11,7 @@ import { useClientNames } from "@/hooks/use-reports";
 import { FileSpreadsheet, Plus, Trash2, Loader2, Save, Pencil, X, Clock, Link2, Printer } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LETTERHEAD_HTML, LETTERHEAD_CSS } from "@/lib/letterhead";
+import signaturePath from "@assets/DJ_Stamp_wahid_Sig_1785080823452.png";
 
 interface QuotationItem { id?: number; itemName: string; qty: number; rate: number; amount: number; }
 interface Quotation {
@@ -78,6 +79,7 @@ export function OpenQuotationTab() {
   const [poNumber, setPoNumber] = useState("");
   const [poDate, setPoDate] = useState(todayStr());
   const [poAmount, setPoAmount] = useState("");
+  const [printChoice, setPrintChoice] = useState<Quotation | null>(null);
 
   const { data: quotations = [], isLoading } = useQuery<Quotation[]>({
     queryKey: ["/api/quotations"],
@@ -179,7 +181,7 @@ export function OpenQuotationTab() {
 
   const esc = (s: any) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-  const handlePrint = (q: Quotation) => {
+  const handlePrint = (q: Quotation, signatureMode: "blank" | "stamp" | "dsc" = "blank") => {
     const isService = q.quotationType === "service";
     const scPct = Number(q.serviceChargePercent) || 0;
     const gstPct = Number(q.gstPercent) || 0;
@@ -236,11 +238,22 @@ export function OpenQuotationTab() {
       ${q.poNumber ? `<p><b>PO Reference:</b> ${esc(q.poNumber)}${q.poDate ? ` dated ${fmtDate(q.poDate)}` : ""}</p>` : ""}
       <p style="margin-top:14px;">We hope you will find our rates competitive and look forward to your valued order.</p>
       <p style="margin-top:36px;">Thanking you,</p>
-      <p style="margin-top:40px;"><b>For DJ Hospitality &amp; Facility Management Pvt. Ltd.</b></p>
-      <p style="margin-top:40px;">Authorised Signatory</p>
+      <div style="margin-top:40px;text-align:right;min-height:120px;">
+        ${signatureMode === "stamp" ? `<img src="${signaturePath}" alt="Stamp and signature" style="width:190px;height:auto;display:block;margin:0 0 2px auto;" />` : ""}
+        ${signatureMode === "dsc" ? `
+        <div style="border:1px dashed #444;margin:0 0 4px auto;width:230px;padding:5px 8px;text-align:left;">
+          <div style="font-size:10px;font-weight:700;">Digitally signed by</div>
+          <div style="font-size:11px;font-weight:700;">WAHID AHMED</div>
+          <div style="font-size:9px;">for DJ Hospitality &amp; Facility Management Private Limited</div>
+          <div style="font-size:9px;">Signed using DSC (Digital Signature Certificate)</div>
+        </div>` : ""}
+        <p style="margin:0;font-size:11px;">Authorised Signature for</p>
+        <p style="margin:0;font-weight:700;font-size:11px;">DJ Hospitality &amp; Facility Management Private Limited</p>
+      </div>
     `;
     const w = window.open("", "_blank");
     if (!w) { toast({ title: "Please allow pop-ups to print", variant: "destructive" }); return; }
+    setPrintChoice(null);
     const pdfName = [q.clientName, q.quotationNo || `#${q.id}`, fmtDate(q.quotationDate)].filter(Boolean).join(" - ");
     w.document.write(`<!DOCTYPE html><html><head><title>${esc(pdfName)}</title><style>
       @page { size: A4 portrait; margin: 12mm 15mm 18mm 15mm; }
@@ -552,7 +565,7 @@ export function OpenQuotationTab() {
                         </Select>
                       </td>
                       <td className="py-2 px-2 text-center whitespace-nowrap">
-                        <button onClick={() => handlePrint(q)} className="text-violet-600 hover:text-violet-800 mr-3" title="Print" data-testid={`button-print-${q.id}`}><Printer className="w-4 h-4" /></button>
+                        <button onClick={() => setPrintChoice(q)} className="text-violet-600 hover:text-violet-800 mr-3" title="Print" data-testid={`button-print-${q.id}`}><Printer className="w-4 h-4" /></button>
                         <button onClick={() => startEdit(q)} className="text-blue-500 hover:text-blue-700 mr-3" title="Edit" data-testid={`button-edit-${q.id}`}><Pencil className="w-4 h-4" /></button>
                         <button onClick={() => { if (confirm("Delete this quotation?")) deleteMutation.mutate(q.id); }} className="text-red-500 hover:text-red-700" title="Delete" data-testid={`button-delete-${q.id}`}><Trash2 className="w-4 h-4" /></button>
                       </td>
@@ -564,6 +577,42 @@ export function OpenQuotationTab() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={!!printChoice} onOpenChange={(open) => { if (!open) setPrintChoice(null); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Print Quotation {printChoice?.quotationNo || (printChoice ? `#${printChoice.id}` : "")}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 pt-2">
+            <Button
+              variant="outline"
+              className="w-full"
+              onClick={() => printChoice && handlePrint(printChoice, "blank")}
+              data-testid="button-print-quotation-blank"
+            >
+              <Printer className="w-4 h-4 mr-2" /> 1. Blank (sign by hand)
+            </Button>
+            <Button
+              className="w-full bg-gradient-to-r from-violet-500 to-purple-500 hover:from-violet-600 hover:to-purple-600 text-white"
+              onClick={() => printChoice && handlePrint(printChoice, "stamp")}
+              data-testid="button-print-quotation-with-stamp"
+            >
+              <Printer className="w-4 h-4 mr-2" /> 2. Stamp &amp; Signature
+            </Button>
+            <Button
+              variant="outline"
+              className="w-full"
+              onClick={() => printChoice && handlePrint(printChoice, "dsc")}
+              data-testid="button-print-quotation-dsc"
+            >
+              <Printer className="w-4 h-4 mr-2" /> 3. Thru DSC (digital signature)
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              For DSC: choose option 3, save as PDF from the print window, then sign the PDF with your DSC pendrive token utility.
+            </p>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Add PO dialog */}
       <Dialog open={!!poFor} onOpenChange={(open) => { if (!open) setPoFor(null); }}>
