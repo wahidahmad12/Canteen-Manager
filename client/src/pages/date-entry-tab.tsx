@@ -6,6 +6,7 @@ import { DATE_ENTRY_RATE_DEFAULTS, DATE_ENTRY_RATE_FIELDS, type RateClient } fro
 import { useState, useRef, useEffect, useMemo, Fragment } from "react";
 import { DateEntryDashboard } from "./date-entry-dashboard";
 import { UblFormat3Tab } from "./ubl-format3";
+import { UblFormat4Tab } from "./ubl-format4";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCurrentUser, useClientNames } from "@/hooks/use-reports";
 import { CustomClientFormTab } from "./custom-client-form";
@@ -81,6 +82,7 @@ type UblRow = {
   tea3: number; biscuit2: number; tiffin: number; boiledEgg: number;
   tea4: number; dinner: number; tea5: number; tea6: number;
   contractorBreakfast: number; // Moved to end of type
+  manpowerAmount?: string | number;
   _dirty?: boolean;
 };
 
@@ -5049,6 +5051,9 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
 
   const isLoading = rateQuery.isLoading || (viewMode === 'monthly' ? (dateLoading || lunchLoading) : (yrDateLoading || yrLunchLoading));
   const sumF = (arr: any[], f: string) => arr.reduce((s: number, r: any) => s + (r[f] || 0), 0);
+  const manpowerTotal = viewMode === 'monthly'
+    ? dateRows.reduce((sum, row) => sum + Number(row.manpowerAmount || 0), 0)
+    : yrDate.reduce((sum: number, row: any) => sum + Number(row.manpowerAmount || 0), 0);
 
   const thA: React.CSSProperties = { background:'#b45309', color:'#fff', border:'1px solid #333', padding:'4px 6px', textAlign:'center', fontWeight:'bold', fontSize:11 };
   const thC: React.CSSProperties = { background:'#1a3a8a', color:'#fff', border:'1px solid #333', padding:'4px 6px', textAlign:'center', fontWeight:'bold', fontSize:11 };
@@ -5109,6 +5114,20 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
           if (isSunday(r.entryDate)) dr.eachCell((c: any) => { c.fill=mkFill('FFFFA500'); });
           dr.eachCell((c: any) => { c.border=thin; c.alignment={horizontal:'center'}; });
         });
+        const ws4 = wb.addWorksheet('Format 4 - Manpower');
+        ws4.mergeCells('A1:D1');
+        const t4 = ws4.getCell('A1');
+        t4.value = `UBL — Format 4: Manpower — ${label}`; t4.font={bold:true,size:12,color:{argb:'FFFFFFFF'}}; t4.fill=mkFill('FF4F46E5'); t4.alignment={horizontal:'center'}; t4.border=thin;
+        const h4 = ws4.addRow(['Sl.','Date','Day','Manpower Amount (₹)']);
+        h4.eachCell((c: any) => { c.font=wFont; c.fill=mkFill('FF4F46E5'); c.border=thin; c.alignment={horizontal:'center'}; });
+        ws4.columns=[6,14,10,22].map((w: number)=>({width:w}));
+        dateRows.forEach((r, i) => {
+          const dr = ws4.addRow([i+1, safeFormat(r.entryDate), r.weekDay, Number(r.manpowerAmount)||'']);
+          dr.eachCell((c: any) => { c.border=thin; c.alignment={horizontal:'center'}; });
+        });
+        const m4Total = dateRows.reduce((sum, r) => sum + Number(r.manpowerAmount||0), 0);
+        const total4 = ws4.addRow(['','','Grand Total',m4Total]);
+        total4.eachCell((c: any) => { c.font={bold:true}; c.fill=mkFill('FFE8F0FE'); c.border=thin; c.alignment={horizontal:'center'}; });
       } else {
         // Yearly Format 1
         const ws1 = wb.addWorksheet('Format 1 Yearly');
@@ -5138,6 +5157,20 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
           const dr = ws2.addRow([getBillingRowLabel(mi + 1), row?.perment||'', row?.casual||'', row?.contractual||'', row?.canteen||'', tot||'']);
           dr.eachCell((c: any) => { c.border=thin; c.alignment={horizontal:'center'}; });
         });
+        const ws4 = wb.addWorksheet('Format 4 Manpower');
+        ws4.mergeCells('A1:B1');
+        const t4 = ws4.getCell('A1');
+        t4.value = `UBL — Format 4: Manpower — Yearly Summary ${yearLabel}`; t4.font={bold:true,size:12,color:{argb:'FFFFFFFF'}}; t4.fill=mkFill('FF4F46E5'); t4.alignment={horizontal:'center'}; t4.border=thin;
+        const h4 = ws4.addRow(['Billing Period','Manpower Amount (₹)']);
+        h4.eachCell((c: any) => { c.font=wFont; c.fill=mkFill('FF4F46E5'); c.border=thin; c.alignment={horizontal:'center'}; });
+        ws4.columns=[24,22].map((w: number)=>({width:w}));
+        MONTHS.forEach((_mName, mi) => {
+          const row = yrDate.find((entry: any) => Number(entry.month) === mi + 1);
+          const dr = ws4.addRow([getBillingRowLabel(mi + 1), Number(row?.manpowerAmount)||'']);
+          dr.eachCell((c: any) => { c.border=thin; c.alignment={horizontal:'center'}; });
+        });
+        const total4 = ws4.addRow(['Grand Total', manpowerTotal]);
+        total4.eachCell((c: any) => { c.font={bold:true}; c.fill=mkFill('FFE8F0FE'); c.border=thin; c.alignment={horizontal:'center'}; });
       }
       const buf = await wb.xlsx.writeBuffer();
       const blob = new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
@@ -5346,9 +5379,15 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
                           <td style={{ border:'1px solid #ddd', padding:'2px 6px', textAlign:'right', fontSize:10 }}>{r.qty ? fmt(r.qty*r.rate) : ''}</td>
                         </tr>
                       ))}
+                      <tr>
+                        <td style={{ border:'1px solid #ddd', padding:'2px 8px', textAlign:'left', fontSize:10, fontWeight:'bold' }}>Manpower</td>
+                        <td style={{ border:'1px solid #ddd', padding:'2px 6px', textAlign:'center', fontSize:10 }}>—</td>
+                        <td style={{ border:'1px solid #ddd', padding:'2px 6px', textAlign:'center', fontSize:10 }}>—</td>
+                        <td style={{ border:'1px solid #ddd', padding:'2px 6px', textAlign:'right', fontSize:10 }}>{manpowerTotal ? fmt(manpowerTotal) : ''}</td>
+                      </tr>
                       <tr style={{ background:'#b45309' }}>
                         <td colSpan={3} style={{ border:'1px solid #333', padding:'3px 8px', fontWeight:'bold', textAlign:'right', fontSize:11, color:'#fff' }}>Grand Total</td>
-                        <td style={{ border:'1px solid #333', padding:'3px 6px', textAlign:'right', fontWeight:'bold', fontSize:11, color:'#fff' }}>{fmt(mthGrand)}</td>
+                        <td style={{ border:'1px solid #333', padding:'3px 6px', textAlign:'right', fontWeight:'bold', fontSize:11, color:'#fff' }}>{fmt(mthGrand + manpowerTotal)}</td>
                       </tr>
                     </tbody>
                   </table>
@@ -5412,7 +5451,7 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
                         })}
                         {(() => {
                           const qtys = ublYrRates.map(r => sumF(yrDate, r.field));
-                          const grandTot = ublYrRates.reduce((s, r) => s + itemAmount(r.field), 0);
+                          const grandTot = ublYrRates.reduce((s, r) => s + itemAmount(r.field), 0) + manpowerTotal;
                           return (
                             <tr>
                               <td style={tdTot}>Grand Total</td>
@@ -5430,6 +5469,27 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
                 </div>
               );
             })()}
+            <div className="border rounded-lg overflow-hidden mb-4">
+              <div className="px-3 py-1.5 text-sm font-bold text-center text-white" style={{ background:'#4f46e5' }}>
+                Format 4 — Manpower Summary — {yearLabel}
+              </div>
+              <table className="w-full border-collapse" style={{ fontSize:10 }}>
+                <thead><tr>
+                  <th style={{ ...thA, textAlign:'left' }}>Billing Period</th>
+                  <th style={{ ...thA, textAlign:'right' }}>Manpower Amount (₹)</th>
+                </tr></thead>
+                <tbody>
+                  {MONTHS.map((_name, index) => {
+                    const row = yrDate.find((entry: any) => Number(entry.month) === index + 1);
+                    return <tr key={index}>
+                      <td style={{ border:'1px solid #ddd', padding:'3px 6px' }}>{getBillingRowLabel(index + 1)}</td>
+                      <td style={{ border:'1px solid #ddd', padding:'3px 6px', textAlign:'right' }}>{Number(row?.manpowerAmount) ? `₹${Number(row.manpowerAmount).toLocaleString('en-IN', { minimumFractionDigits:2, maximumFractionDigits:2 })}` : '—'}</td>
+                    </tr>;
+                  })}
+                  <tr><td style={tdTot}>Grand Total</td><td style={tdTot}>₹{manpowerTotal.toLocaleString('en-IN', { minimumFractionDigits:2, maximumFractionDigits:2 })}</td></tr>
+                </tbody>
+              </table>
+            </div>
           </>
         )}
       </div>
@@ -9224,6 +9284,9 @@ function DateEntryContent() {
             <TabsTrigger value="format3" className="text-xs sm:text-sm" data-testid="tab-ubl-format3">
               Format 3 — Bill Data Sheet
             </TabsTrigger>
+            <TabsTrigger value="format4" className="text-xs sm:text-sm" data-testid="tab-ubl-format4">
+              Format 4 — Manpower
+            </TabsTrigger>
             <TabsTrigger value="ubl_summary" className="text-xs sm:text-sm" data-testid="tab-ubl-summary">
               Summary
             </TabsTrigger>
@@ -9239,6 +9302,10 @@ function DateEntryContent() {
           <TabsContent value="format3">
             <div className="mb-2 text-sm text-muted-foreground font-medium">United Breweries Ltd — Contractor Meals Bill Data Sheet (Contractor Breakfast total feeds Format 1 Cont. Brkft)</div>
             <UblFormat3Tab month={parseInt(month)} year={parseInt(year)} loadKey={loadKey}/>
+          </TabsContent>
+          <TabsContent value="format4">
+            <div className="mb-2 text-sm text-muted-foreground font-medium">United Breweries Ltd — Manpower Amount Per Day</div>
+            <UblFormat4Tab month={parseInt(month)} year={parseInt(year)}/>
           </TabsContent>
           <TabsContent value="ubl_summary">
             <div className="mb-2 text-sm text-muted-foreground font-medium">UBL — Combined Summary — Format 1 (Bill Data) + Format 2 (Lunch Per Day) — Monthly &amp; Yearly view</div>
