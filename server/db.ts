@@ -515,6 +515,7 @@ async function initPool(): Promise<void> {
       KEY idx_ccb_period (year, month)
     )`,
     `ALTER TABLE ubl_date_entries ADD COLUMN IF NOT EXISTS contractor_breakfast INT NOT NULL DEFAULT 0`,
+    `ALTER TABLE ubl_date_entries ADD COLUMN IF NOT EXISTS manpower_amount DECIMAL(14,2) NOT NULL DEFAULT 0`,
     `CREATE TABLE IF NOT EXISTS ubl_f3_contractors (
       id INT AUTO_INCREMENT PRIMARY KEY,
       name VARCHAR(100) NOT NULL,

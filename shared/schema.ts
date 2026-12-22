@@ -1057,6 +1057,7 @@ export const ublDateEntries = mysqlTable("ubl_date_entries", {
   biscuit1: int("biscuit1").default(0),
   breakfast: int("breakfast").default(0),
   contractorBreakfast: int("contractor_breakfast").default(0),
+  manpowerAmount: decimal("manpower_amount", { precision: 14, scale: 2 }).notNull().default("0"),
   tea2: int("tea2").default(0),
   lunch: int("lunch").default(0),
   mutton: int("mutton").default(0),

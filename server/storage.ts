@@ -3225,7 +3225,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   // United Breweries Ltd 
-  async getUblDateYearlySummary(year: number): Promise<{ month: number; breakfast: number; contractorBreakfast: number; lunch: number; dinner: number; tea: number; mutton: number; tiffin: number; boiledEgg: number; biscuit: number }[]> {
+  async getUblDateYearlySummary(year: number): Promise<{ month: number; breakfast: number; contractorBreakfast: number; lunch: number; dinner: number; tea: number; mutton: number; tiffin: number; boiledEgg: number; biscuit: number; manpowerAmount: number }[]> {
     // Group by billing period (21st–20th) using entry_date, consistent with monthly view
     const startDate = `${year}-01-21`;
     const endDate = `${year + 1}-01-20`;
@@ -3243,7 +3243,8 @@ export class DatabaseStorage implements IStorage {
         COALESCE(SUM(mutton),0) AS mutton,
         COALESCE(SUM(tiffin),0) AS tiffin,
         COALESCE(SUM(boiled_egg),0) AS boiledEgg,
-        COALESCE(SUM(biscuit1)+SUM(biscuit2),0) AS biscuit
+        COALESCE(SUM(biscuit1)+SUM(biscuit2),0) AS biscuit,
+        COALESCE(SUM(manpower_amount),0) AS manpowerAmount
       FROM ubl_date_entries
       WHERE entry_date >= ${startDate} AND entry_date <= ${endDate}
       GROUP BY billing_month ORDER BY billing_month
@@ -3259,6 +3260,7 @@ export class DatabaseStorage implements IStorage {
       tiffin: Number(r.tiffin), 
       boiledEgg: Number(r.boiledEgg), 
       biscuit: Number(r.biscuit),
+      manpowerAmount: Number(r.manpowerAmount),
     }));
   }
 
