@@ -311,17 +311,26 @@ function UblDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: nu
     if (!win) return;
     writeDateEntryPrint(win, `<html><head><title>UBL Bill Data Sheet</title><style>
       *{box-sizing:border-box;}
-      body{font-family:"Times New Roman",Times,serif;margin:0;font-size:12pt;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
-      h3{text-align:center;margin:2px 0;font-size:13pt;font-weight:bold;}
-      h4,p{text-align:center;margin:1px 0;font-size:11pt;}
-      table{width:100%;border-collapse:collapse;margin-top:6px;table-layout:auto;}
-      th,td{border:1px solid #333;padding:1px 3px;text-align:center;font-size:12pt;font-family:"Times New Roman",Times,serif;white-space:nowrap;}
-      th{background:#1a3a5a!important;color:white!important;font-size:10pt;font-weight:bold;}
+      body{font-family:"Times New Roman",Times,serif;margin:0;font-size:6pt;line-height:1;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+      h3{text-align:center;margin:0;font-size:9pt;font-weight:bold;}
+      h4,p{text-align:center;margin:0;font-size:7pt;}
+      table{width:100%;border-collapse:collapse;margin-top:1mm;table-layout:fixed;}
+      table.ubl-bill-table{margin-top:1mm;}
+      table.ubl-bill-table col:nth-child(1){width:3%;}
+      table.ubl-bill-table col:nth-child(2){width:7.5%;}
+      table.ubl-bill-table col:nth-child(3){width:3.5%;}
+      table.ubl-bill-table col:nth-child(4){width:4.5%;}
+      table.ubl-bill-table col:nth-child(n+5){width:6.27%;}
+      th,td{border:1px solid #333;padding:.2mm .25mm;text-align:center;font-size:5.2pt;line-height:1;font-family:"Times New Roman",Times,serif;white-space:nowrap;}
+      th{background:#1a3a5a!important;color:white!important;font-size:4.8pt;font-weight:bold;}
       .total-row{font-weight:bold;background:#e8f0fe!important;}
       .orange-row{background:#ffa500!important;}
       .green-row{background:#90EE90!important;}
-      .summary-table{width:45%;margin-left:auto;margin-right:0;margin-top:6px;}
-      @media print{@page{margin:5mm;size:A4 portrait;}body{margin:0;}table{page-break-inside:auto;}tr{page-break-inside:avoid;}}
+      .summary-table{width:40%;margin-left:auto;margin-right:0;margin-top:1mm;}
+      footer{width:190px!important;margin:1.5mm 0 0 auto!important;font-size:6pt!important;line-height:1.05;break-inside:avoid;page-break-inside:avoid;}
+      footer>div:first-child{min-height:14px!important;}
+      footer img{width:75px!important;margin:0 auto 1px!important;}
+      @media print{@page{size:A4 portrait;margin:4mm;}html,body{width:auto;height:auto;margin:0;}table{page-break-inside:avoid;break-inside:avoid;}tr{page-break-inside:avoid;break-inside:avoid;}}
     </style></head><body>${printContent}</body></html>`, mode);
 
 
@@ -461,7 +470,8 @@ function UblDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: nu
       <h3>DJ Hospitality &amp; Facility Management Pvt Ltd</h3>
       <h4>United Breweries Ltd, Kalyani</h4>
       <p>Bill Data Sheet — {billingLabel}</p>
-      <table>
+      <table className="ubl-bill-table">
+        <colgroup>{Array.from({ length: 17 }, (_, index) => <col key={index} />)}</colgroup>
         <thead>
           <tr>
             <th rowSpan={2}>Sl.</th>
@@ -507,7 +517,7 @@ function UblDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: nu
         </tbody>
       </table>
       <br/>
-      <table style={{width:"40%",marginLeft:"auto",marginRight:0}}>
+      <table className="summary-table" style={{width:"40%",marginLeft:"auto",marginRight:0}}>
         <thead><tr><th>Particulars</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead>
         <tbody>
           {summary.map(s=>(
