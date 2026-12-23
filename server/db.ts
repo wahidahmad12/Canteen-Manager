@@ -608,6 +608,29 @@ async function initPool(): Promise<void> {
   for (const sql of migrations) {
     try { await pool.execute(sql); } catch (e: any) { console.log('[db] migration note:', e.message?.slice(0, 80)); }
   }
+  await pool.execute(`CREATE TABLE IF NOT EXISTS ubl_manpower_amounts (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    month INT NOT NULL,
+    year INT NOT NULL,
+    amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_ubl_manpower_month_year (year, month)
+  )`);
+  await pool.execute(`INSERT INTO ubl_manpower_amounts (month, year, amount)
+    SELECT billing_month, billing_year, SUM(manpower_amount)
+    FROM (
+      SELECT
+        CASE WHEN DAY(entry_date) >= 21 THEN MONTH(entry_date)
+          ELSE IF(MONTH(entry_date) = 1, 12, MONTH(entry_date) - 1) END AS billing_month,
+        CASE WHEN DAY(entry_date) >= 21 THEN YEAR(entry_date)
+          ELSE IF(MONTH(entry_date) = 1, YEAR(entry_date) - 1, YEAR(entry_date)) END AS billing_year,
+        manpower_amount
+      FROM ubl_date_entries
+    ) AS legacy_manpower
+    GROUP BY billing_month, billing_year
+    HAVING SUM(manpower_amount) <> 0
+    ON DUPLICATE KEY UPDATE amount = ubl_manpower_amounts.amount`);
   for (const [column, definition] of [
     ["old_employee_id", "VARCHAR(30) NOT NULL DEFAULT ''"],
     ["shift_name", "VARCHAR(255) NOT NULL DEFAULT ''"],

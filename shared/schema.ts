@@ -1080,6 +1080,18 @@ export const selectUblDateEntrySchema = createSelectSchema(ublDateEntries, {
   weekDay: z.string().nullable(),
 });
 
+export const ublManpowerAmounts = mysqlTable("ubl_manpower_amounts", {
+  id: int("id").autoincrement().primaryKey(),
+  month: int("month").notNull(),
+  year: int("year").notNull(),
+  amount: decimal("amount", { precision: 14, scale: 2 }).notNull().default("0"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (table) => ({
+  monthYearUnique: uniqueIndex("uq_ubl_manpower_month_year").on(table.year, table.month),
+}));
+export type UblManpowerAmount = typeof ublManpowerAmounts.$inferSelect;
+
 // === UBL FORMAT 3 — Contractor meals (Bill Data Sheet) ===
 export const ublF3Contractors = mysqlTable("ubl_f3_contractors", {
   id: int("id").autoincrement().primaryKey(),

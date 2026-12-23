@@ -3464,6 +3464,25 @@ export async function registerRoutes(
     const year = Number(req.query.year) || new Date().getFullYear();
     res.json(await storage.getUblDateYearlySummary(year));
   });
+  app.get('/api/ubl-manpower-amount', requirePermission('salesinvoice'), async (req, res) => {
+    const month = Number(req.query.month);
+    const year = Number(req.query.year);
+    if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 1) {
+      return res.status(400).json({ message: 'A valid billing month and year are required.' });
+    }
+    res.json({ month, year, amount: await storage.getUblManpowerAmount(month, year) });
+  });
+  app.put('/api/ubl-manpower-amount', requirePermission('salesinvoice'), async (req, res) => {
+    const month = Number(req.body?.month);
+    const year = Number(req.body?.year);
+    const amount = Number(req.body?.amount);
+    if (typeof req.body?.amount !== 'number' || !Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 1 ||
+        !Number.isFinite(amount) || amount < 0 || amount > 999999999999.99 ||
+        Math.abs(amount - Math.round(amount * 100) / 100) > 1e-8) {
+      return res.status(400).json({ message: 'Enter a valid billing month, year, and non-negative amount with up to 2 decimals.' });
+    }
+    res.json({ month, year, amount: await storage.saveUblManpowerAmount(month, year, amount) });
+  });
   app.get('/api/ubl-lunch-entries/yearly-summary', requirePermission('salesinvoice'), async (req, res) => {
     const year = Number(req.query.year) || new Date().getFullYear();
     res.json(await storage.getUblLunchYearlySummary(year));
