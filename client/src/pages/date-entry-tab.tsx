@@ -304,16 +304,17 @@ function UblDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: nu
     setLocalRows(prev => prev.filter((_, i) => i !== idx));
   };
 
-  const handlePrint = (mode: DateEntryPrintMode) => {
+  const handlePrint = (mode: DateEntryPrintMode, orientation: "portrait" | "landscape") => {
     const printContent = printRef.current?.innerHTML;
     if (!printContent) return;
     const win = openDateEntryPrintWindow();
     if (!win) return;
+    const isPortrait = orientation === "portrait";
     writeDateEntryPrint(win, `<html><head><title>UBL Bill Data Sheet</title><style>
       *{box-sizing:border-box;}
-      body{font-family:"Times New Roman",Times,serif;margin:0;font-size:6pt;line-height:1;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
-      h3{text-align:center;margin:0;font-size:9pt;font-weight:bold;}
-      h4,p{text-align:center;margin:0;font-size:7pt;}
+      body{font-family:"Times New Roman",Times,serif;margin:0;font-size:${isPortrait ? "6pt" : "7pt"};line-height:1;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+      h3{text-align:center;margin:0;font-size:${isPortrait ? "9pt" : "11pt"};font-weight:bold;}
+      h4,p{text-align:center;margin:0;font-size:${isPortrait ? "7pt" : "9pt"};}
       table{width:100%;border-collapse:collapse;margin-top:1mm;table-layout:fixed;}
       table.ubl-bill-table{margin-top:1mm;}
       table.ubl-bill-table col:nth-child(1){width:3%;}
@@ -321,16 +322,16 @@ function UblDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: nu
       table.ubl-bill-table col:nth-child(3){width:3.5%;}
       table.ubl-bill-table col:nth-child(4){width:4.5%;}
       table.ubl-bill-table col:nth-child(n+5){width:6.27%;}
-      th,td{border:1px solid #333;padding:.2mm .25mm;text-align:center;font-size:5.2pt;line-height:1;font-family:"Times New Roman",Times,serif;white-space:nowrap;}
-      th{background:#1a3a5a!important;color:white!important;font-size:4.8pt;font-weight:bold;}
+      th,td{border:1px solid #333;padding:${isPortrait ? ".2mm .25mm" : ".35mm .5mm"};text-align:center;font-size:${isPortrait ? "5.2pt" : "6.5pt"};line-height:1;font-family:"Times New Roman",Times,serif;white-space:nowrap;}
+      th{background:#1a3a5a!important;color:white!important;font-size:${isPortrait ? "4.8pt" : "6pt"};font-weight:bold;}
       .total-row{font-weight:bold;background:#e8f0fe!important;}
       .orange-row{background:#ffa500!important;}
       .green-row{background:#90EE90!important;}
-      .summary-table{width:40%;margin-left:auto;margin-right:0;margin-top:1mm;}
-      footer{width:190px!important;margin:1.5mm 0 0 auto!important;font-size:6pt!important;line-height:1.05;break-inside:avoid;page-break-inside:avoid;}
-      footer>div:first-child{min-height:14px!important;}
-      footer img{width:75px!important;margin:0 auto 1px!important;}
-      @media print{@page{size:A4 portrait;margin:4mm;}html,body{width:auto;height:auto;margin:0;}table{page-break-inside:avoid;break-inside:avoid;}tr{page-break-inside:avoid;break-inside:avoid;}}
+      .summary-table{width:40%;margin-left:auto;margin-right:0;margin-top:${isPortrait ? "1mm" : "2mm"};}
+      footer{width:${isPortrait ? "190px" : "220px"}!important;margin:${isPortrait ? "1.5mm" : "3mm"} 0 0 auto!important;font-size:${isPortrait ? "6pt" : "7pt"}!important;line-height:1.05;break-inside:avoid;page-break-inside:avoid;}
+      footer>div:first-child{min-height:${isPortrait ? "14px" : "18px"}!important;}
+      footer img{width:${isPortrait ? "75px" : "90px"}!important;margin:0 auto 1px!important;}
+      @media print{@page{size:A4 ${orientation};margin:${isPortrait ? "4mm" : "5mm"};}html,body{width:auto;height:auto;margin:0;}table{page-break-inside:avoid;break-inside:avoid;}tr{page-break-inside:avoid;break-inside:avoid;}}
     </style></head><body>${printContent}</body></html>`, mode);
 
 
@@ -539,7 +540,8 @@ function UblDateEntryTab({ month, year, loadKey = 0 }: { month: number; year: nu
           disabled={rows.length > 0 && rows[rows.length-1].entryDate >= billingEnd1}>
           <Plus className="w-4 h-4 mr-1.5"/>Add Row</Button>
         <Button size="sm" onClick={handleSaveAll} className="bg-green-600 text-white h-10 px-4 text-sm" disabled={createMutation.isPending||updateMutation.isPending}><Save className="w-4 h-4 mr-1.5"/>Save All</Button>
-        <Button size="sm" variant="outline" onClick={() => choosePrint(handlePrint)} className="h-10 px-4 text-sm"><Printer className="w-4 h-4 mr-1.5"/>Print</Button>
+        <Button size="sm" variant="outline" onClick={() => choosePrint(mode => handlePrint(mode, "portrait"))} className="h-10 px-3 text-sm" data-testid="btn-ubl-format1-print-portrait"><Printer className="w-4 h-4 mr-1.5"/>Portrait A4</Button>
+        <Button size="sm" variant="outline" onClick={() => choosePrint(mode => handlePrint(mode, "landscape"))} className="h-10 px-3 text-sm" data-testid="btn-ubl-format1-print-landscape"><Printer className="w-4 h-4 mr-1.5"/>Landscape A4</Button>
         <Button size="sm" variant="outline" onClick={handleExportExcel1} className="h-10 px-4 text-sm text-green-700 border-green-300 hover:bg-green-50" disabled={rows.length===0}><FileDown className="w-4 h-4 mr-1.5"/>Export Excel</Button>
         <Button size="sm" variant="outline" onClick={()=>importRef1.current?.click()} className="h-10 px-4 text-sm text-blue-700 border-blue-300 hover:bg-blue-50"><FileUp className="w-4 h-4 mr-1.5"/>Import Excel</Button>
         <input ref={importRef1} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImportExcel1}/>
