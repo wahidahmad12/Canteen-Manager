@@ -16,7 +16,7 @@ import signaturePath from "@assets/DJ_Stamp_wahid_Sig_1785080823452.png";
 import { branchGstNo, type ClientBranch } from "@shared/client-offices";
 import { allocatePoAmount, calculatePoAllocations } from "@shared/po-allocation";
 
-interface ClientOption { id: number; name: string; address?: string; gstNo?: string; branches?: ClientBranch[] | null; stateCode?: string; clientCode?: string }
+interface ClientOption { id: number; name: string; address?: string; gstNo?: string; branches?: ClientBranch[] | null; stateName?: string | null; stateCode?: string; clientCode?: string }
 
 interface ItemMasterOption {
   id: number;
@@ -500,6 +500,7 @@ export function TaxInvoiceTab({ clients }: { clients: ClientOption[] }) {
     setBillBranch("head");
     if (c) {
       setBillToAddress(c.address || "");
+      setPlaceOfSupply(c.stateName?.trim() || "");
       setBillToGstin(c.gstNo || "");
       setVendorCode(c.clientCode || "");
       if (!editing && c.stateCode) {
