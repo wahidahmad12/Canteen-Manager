@@ -1,5 +1,6 @@
 
 import { db, pool } from "./db";
+import type { RowDataPacket } from "mysql2/promise";
 import { saveDailyEntry } from "./daily-entry-save";
 import { CONTRACTOR_MEALS } from "../shared/contractor-meals";
 import { filterAndSortFlashMessages } from "../shared/flash-messages";
@@ -3110,6 +3111,22 @@ export class DatabaseStorage implements IStorage {
     await db.delete(ublDateEntries).where(eq(ublDateEntries.id, id));
   }
 
+  async getUblManpowerAmount(month: number, year: number): Promise<number> {
+    const [rows] = await pool.execute<RowDataPacket[]>(
+      "SELECT amount FROM ubl_manpower_amounts WHERE month = ? AND year = ?",
+      [month, year],
+    );
+    return Number(rows[0]?.amount ?? 0);
+  }
+  async saveUblManpowerAmount(month: number, year: number, amount: number): Promise<number> {
+    await pool.execute(
+      `INSERT INTO ubl_manpower_amounts (month, year, amount) VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE amount = VALUES(amount), updated_at = NOW()`,
+      [month, year, amount],
+    );
+    return amount;
+  }
+
   async getCiplaDateEntries(month: number, year: number): Promise<CiplaDateEntry[]> {
     const nextMonth = month === 12 ? 1 : month + 1;
     const nextYear  = month === 12 ? year + 1 : year;
@@ -3243,25 +3260,34 @@ export class DatabaseStorage implements IStorage {
         COALESCE(SUM(mutton),0) AS mutton,
         COALESCE(SUM(tiffin),0) AS tiffin,
         COALESCE(SUM(boiled_egg),0) AS boiledEgg,
-        COALESCE(SUM(biscuit1)+SUM(biscuit2),0) AS biscuit,
-        COALESCE(SUM(manpower_amount),0) AS manpowerAmount
+        COALESCE(SUM(biscuit1)+SUM(biscuit2),0) AS biscuit
       FROM ubl_date_entries
       WHERE entry_date >= ${startDate} AND entry_date <= ${endDate}
       GROUP BY billing_month ORDER BY billing_month
     `) as any;
-    return (rows as unknown as unknown as any[]).map((r: any) => ({
-      month: Number(r.billing_month), 
-      breakfast: Number(r.breakfast), 
-      contractorBreakfast: Number(r.contractorBreakfast), 
-      lunch: Number(r.lunch),
-      dinner: Number(r.dinner), 
-      tea: Number(r.tea), 
-      mutton: Number(r.mutton),
-      tiffin: Number(r.tiffin), 
-      boiledEgg: Number(r.boiledEgg), 
-      biscuit: Number(r.biscuit),
-      manpowerAmount: Number(r.manpowerAmount),
-    }));
+    const [manpowerRows] = await pool.execute<RowDataPacket[]>(
+      "SELECT month, amount FROM ubl_manpower_amounts WHERE year = ?",
+      [year],
+    );
+    const manpowerByMonth = new Map(manpowerRows.map((row) => [Number(row.month), Number(row.amount)]));
+    const dailyByMonth = new Map((rows as unknown as unknown as any[]).map((row: any) => [Number(row.billing_month), row]));
+    return Array.from({ length: 12 }, (_, index) => {
+      const month = index + 1;
+      const row = dailyByMonth.get(month) as any;
+      return {
+        month,
+        breakfast: Number(row?.breakfast ?? 0),
+        contractorBreakfast: Number(row?.contractorBreakfast ?? 0),
+        lunch: Number(row?.lunch ?? 0),
+        dinner: Number(row?.dinner ?? 0),
+        tea: Number(row?.tea ?? 0),
+        mutton: Number(row?.mutton ?? 0),
+        tiffin: Number(row?.tiffin ?? 0),
+        boiledEgg: Number(row?.boiledEgg ?? 0),
+        biscuit: Number(row?.biscuit ?? 0),
+        manpowerAmount: manpowerByMonth.get(month) ?? 0,
+      };
+    });
   }
 
   async getUblLunchYearlySummary(year: number): Promise<{ month: number; perment: number; casual: number; contractual: number; canteen: number }[]> {

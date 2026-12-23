@@ -82,7 +82,6 @@ type UblRow = {
   tea3: number; biscuit2: number; tiffin: number; boiledEgg: number;
   tea4: number; dinner: number; tea5: number; tea6: number;
   contractorBreakfast: number; // Moved to end of type
-  manpowerAmount?: string | number;
   _dirty?: boolean;
 };
 
@@ -5038,6 +5037,15 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
       return d.map((x: UblLunchRow) => ({ ...x, entryDate: normDate(x.entryDate) }));
     },
   });
+  const { data: monthlyManpower, isLoading: manpowerLoading, isError: manpowerError } = useQuery<{ amount: string | number }>({
+    queryKey: ['/api/ubl-manpower-amount', month, year],
+    enabled: viewMode === 'monthly',
+    queryFn: async () => {
+      const response = await fetch(`/api/ubl-manpower-amount?month=${month}&year=${year}`, { credentials: 'include' });
+      if (!response.ok) throw new Error('Could not load UBL monthly manpower amount');
+      return response.json();
+    },
+  });
   const { data: yrDate = [], isLoading: yrDateLoading } = useQuery<any[]>({
     queryKey: ['/api/ubl-date-entries/yearly-summary', summaryYear],
     enabled: viewMode === 'yearly',
@@ -5049,10 +5057,10 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
     queryFn: () => fetch(`/api/ubl-lunch-entries/yearly-summary?year=${summaryYear}`, { credentials: 'include' }).then(r => r.json()),
   });
 
-  const isLoading = rateQuery.isLoading || (viewMode === 'monthly' ? (dateLoading || lunchLoading) : (yrDateLoading || yrLunchLoading));
+  const isLoading = rateQuery.isLoading || (viewMode === 'monthly' ? (dateLoading || lunchLoading || manpowerLoading) : (yrDateLoading || yrLunchLoading));
   const sumF = (arr: any[], f: string) => arr.reduce((s: number, r: any) => s + (r[f] || 0), 0);
   const manpowerTotal = viewMode === 'monthly'
-    ? dateRows.reduce((sum, row) => sum + Number(row.manpowerAmount || 0), 0)
+    ? Number(monthlyManpower?.amount || 0)
     : yrDate.reduce((sum: number, row: any) => sum + Number(row.manpowerAmount || 0), 0);
 
   const thA: React.CSSProperties = { background:'#b45309', color:'#fff', border:'1px solid #333', padding:'4px 6px', textAlign:'center', fontWeight:'bold', fontSize:11 };
@@ -5115,18 +5123,15 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
           dr.eachCell((c: any) => { c.border=thin; c.alignment={horizontal:'center'}; });
         });
         const ws4 = wb.addWorksheet('Format 4 - Manpower');
-        ws4.mergeCells('A1:D1');
+        ws4.mergeCells('A1:B1');
         const t4 = ws4.getCell('A1');
         t4.value = `UBL — Format 4: Manpower — ${label}`; t4.font={bold:true,size:12,color:{argb:'FFFFFFFF'}}; t4.fill=mkFill('FF4F46E5'); t4.alignment={horizontal:'center'}; t4.border=thin;
-        const h4 = ws4.addRow(['Sl.','Date','Day','Manpower Amount (₹)']);
+        const h4 = ws4.addRow(['Billing Period','Monthly Manpower Amount (₹)']);
         h4.eachCell((c: any) => { c.font=wFont; c.fill=mkFill('FF4F46E5'); c.border=thin; c.alignment={horizontal:'center'}; });
-        ws4.columns=[6,14,10,22].map((w: number)=>({width:w}));
-        dateRows.forEach((r, i) => {
-          const dr = ws4.addRow([i+1, safeFormat(r.entryDate), r.weekDay, Number(r.manpowerAmount)||'']);
-          dr.eachCell((c: any) => { c.border=thin; c.alignment={horizontal:'center'}; });
-        });
-        const m4Total = dateRows.reduce((sum, r) => sum + Number(r.manpowerAmount||0), 0);
-        const total4 = ws4.addRow(['','','Grand Total',m4Total]);
+        ws4.columns=[32,24].map((w: number)=>({width:w}));
+        const row4 = ws4.addRow([monthLabel, manpowerTotal || '']);
+        row4.eachCell((c: any) => { c.border=thin; c.alignment={horizontal:'center'}; });
+        const total4 = ws4.addRow(['Grand Total',manpowerTotal]);
         total4.eachCell((c: any) => { c.font={bold:true}; c.fill=mkFill('FFE8F0FE'); c.border=thin; c.alignment={horizontal:'center'}; });
       } else {
         // Yearly Format 1
@@ -5216,6 +5221,7 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
   };
 
   if (rateQuery.isError) return <div role="alert">Could not load UBL rates.</div>;
+  if (viewMode === 'monthly' && manpowerError) return <div role="alert">Could not load UBL monthly manpower amount.</div>;
 
   return (
     <div>
@@ -5420,6 +5426,7 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
                           {ublYrRates.map(r => (
                             <th key={r.field} colSpan={2} style={{ ...thA, fontSize:10 }}>{r.name}</th>
                           ))}
+                          <th style={{ ...thA, fontSize:10 }}>Manpower</th>
                           <th style={{ background:'#374151', color:'#fff', border:'1px solid #333', padding:'3px 5px', textAlign:'center', fontWeight:'bold', fontSize:10 }}>Grand Total</th>
                         </tr>
                         <tr>
@@ -5428,6 +5435,7 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
                             <th key={r.field+'q'} style={{ ...thA, fontSize:9, padding:'2px 4px' }}>Qty</th>,
                             <th key={r.field+'a'} style={{ ...thA, fontSize:9, padding:'2px 4px' }}>Amt</th>,
                           ])}
+                          <th style={{ ...thA, fontSize:9, padding:'2px 4px' }}>Amt</th>
                           <th style={{ background:'#374151', color:'#fff', border:'1px solid #333', fontSize:9, padding:'2px 4px' }}></th>
                         </tr>
                       </thead>
@@ -5436,7 +5444,8 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
                           const row = yrDate.find((r: any) => r.month === mi + 1);
                           const vals = ublYrRates.map(r => Number((row as any)?.[r.field] || 0));
                           const monthRates = rateForMonth(mi + 1);
-                          const rowGrand = ublYrRates.reduce((s, r, i) => s + vals[i] * monthRates[r.field], 0);
+                          const monthManpower = Number(row?.manpowerAmount || 0);
+                          const rowGrand = ublYrRates.reduce((s, r, i) => s + vals[i] * monthRates[r.field], monthManpower);
                           const bg = mi % 2 === 0 ? '#f9fafb' : '#fff';
                           return (
                             <tr key={mi} style={{ background: bg }}>
@@ -5445,6 +5454,7 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
                                 <td key={r.field+'q'} style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'center', fontSize:10 }}>{vals[i] || ''}</td>,
                                 <td key={r.field+'a'} style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10 }}>{vals[i] ? (vals[i] * monthRates[r.field]).toLocaleString('en-IN') : ''}</td>,
                               ])}
+                              <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10 }}>{monthManpower ? fmt(monthManpower) : '—'}</td>
                               <td style={{ border:'1px solid #ddd', padding:'2px 4px', textAlign:'right', fontSize:10, fontWeight:'bold', background:'#eff6ff' }}>{rowGrand ? fmt(rowGrand) : '—'}</td>
                             </tr>
                           );
@@ -5459,6 +5469,7 @@ function UblSummaryTab({ month, year }: { month: number; year: number }) {
                                 <td key={r.field+'q'} style={tdTot}>{qtys[i] || '—'}</td>,
                                 <td key={r.field+'a'} style={tdTot}>{qtys[i] ? `₹${itemAmount(r.field).toLocaleString('en-IN')}` : '—'}</td>,
                               ])}
+                              <td style={tdTot}>{manpowerTotal ? fmt(manpowerTotal) : '—'}</td>
                               <td style={{ ...tdTot, background:'#bfdbfe' }}>{grandTot ? fmt(grandTot) : '—'}</td>
                             </tr>
                           );
@@ -9304,7 +9315,7 @@ function DateEntryContent() {
             <UblFormat3Tab month={parseInt(month)} year={parseInt(year)} loadKey={loadKey}/>
           </TabsContent>
           <TabsContent value="format4">
-            <div className="mb-2 text-sm text-muted-foreground font-medium">United Breweries Ltd — Manpower Amount Per Day</div>
+            <div className="mb-2 text-sm text-muted-foreground font-medium">United Breweries Ltd — Manpower Amount Per Billing Month</div>
             <UblFormat4Tab month={parseInt(month)} year={parseInt(year)}/>
           </TabsContent>
           <TabsContent value="ubl_summary">
