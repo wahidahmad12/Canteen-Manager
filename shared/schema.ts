@@ -634,6 +634,21 @@ export const mealRegisterTpEntries = mysqlTable("meal_register_tp_entries", {
   entryDate: index("idx_meal_tp_date").on(table.entryDate),
 }));
 
+export const mealRegisterSnackEntries = mysqlTable("meal_register_snack_entries", {
+  id: int("id").autoincrement().primaryKey(),
+  clientName: varchar("client_name", { length: 255 }).notNull(),
+  entryDate: date("entry_date", { mode: "string" }).notNull(),
+  dinerCode: varchar("diner_code", { length: 30 }).notNull(),
+  dinerName: varchar("diner_name", { length: 255 }).notNull(),
+  snackType: varchar("snack_type", { length: 10 }).$type<"evening" | "night">().notNull(),
+  amount: decimal("amount", { precision: 10, scale: 2 }).notNull(),
+  paymentMethod: varchar("payment_method", { length: 10 }).$type<"cash" | "online">().notNull(),
+  createdBy: int("created_by"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => ({
+  dayDinerSnack: uniqueIndex("uq_meal_snack_day_diner").on(table.clientName, table.entryDate, table.dinerCode, table.snackType),
+}));
+
 export const mealRegisterPaymentTransactions = mysqlTable("meal_register_payment_transactions", {
   id: int("id").autoincrement().primaryKey(),
   entryId: int("entry_id").notNull(),

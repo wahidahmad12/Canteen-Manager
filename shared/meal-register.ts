@@ -1,8 +1,37 @@
 export const MEAL_TYPES = ["BF", "Lunch", "Both"] as const;
 export type MealType = typeof MEAL_TYPES[number];
 
+export const SNACK_TYPES = ["evening", "night"] as const;
+export type SnackType = typeof SNACK_TYPES[number];
+export const PERMANENT_SNACK_PRICE = 10;
+
+export function canteenTime(now: Date) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(now);
+  const part = (name: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === name)?.value ?? "";
+  const date = `${part("year")}-${part("month")}-${part("day")}`;
+  const minutes = Number(part("hour")) * 60 + Number(part("minute"));
+  const period = minutes >= 17 * 60 && minutes < 19 * 60 + 30 ? "evening"
+    : minutes >= 22 * 60 || minutes < 3 * 60 ? "night" : "regular";
+  const shiftDate = period === "night" && minutes < 3 * 60
+    ? new Date(new Date(`${date}T00:00:00Z`).getTime() - 86400000).toISOString().slice(0, 10)
+    : date;
+  return { date, shiftDate, period };
+}
+
+export function canteenMealVisibility(isAdmin: boolean, period: ReturnType<typeof canteenTime>["period"]) {
+  return {
+    regular: isAdmin || period === "regular",
+    evening: isAdmin || period === "evening",
+    night: isAdmin || period === "night",
+  };
+}
+
 export const TP_MEAL_CATALOG = {
   TP_BF: { code: "TP_BF", label: "TP Breakfast", shortLabel: "Breakfast", category: "BF", price: 20, days: [0, 1, 2, 3, 4, 5, 6], dayNote: "Daily", colorClass: "emerald" },
+  TP_SNACK: { code: "TP_SNACK", label: "Evening Snacks", shortLabel: "Evening Snacks", category: "SNACK", price: 20, days: [0, 1, 2, 3, 4, 5, 6], dayNote: "Daily", colorClass: "purple" },
   TP_VEG: { code: "TP_VEG", label: "Veg Lunch", shortLabel: "Veg", category: "LUNCH", price: 35, days: [0, 1, 2, 3, 4, 5, 6], dayNote: "Every Day", colorClass: "green" },
   TP_EGG: { code: "TP_EGG", label: "Egg Lunch", shortLabel: "Egg", category: "LUNCH", price: 45, days: [0, 1, 2, 3, 4, 5, 6], dayNote: "Every Day", colorClass: "amber" },
   TP_FISH: { code: "TP_FISH", label: "Fish Lunch", shortLabel: "Fish", category: "LUNCH", price: 55, days: [1, 4], dayNote: "Mon & Thu Only", colorClass: "sky" },

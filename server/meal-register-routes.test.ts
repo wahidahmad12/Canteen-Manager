@@ -5,6 +5,78 @@ import type { Pool } from "mysql2/promise";
 import { registerMealRegisterRoutes } from "./meal-register-routes";
 import { canteenEmployeeHeaders, parseCanteenEmployeeRows } from "../shared/canteen-employee-spreadsheet";
 
+test("snacks are independent of meals, scoped, unique by type, and included in payment reports", async () => {
+  const snacks: Array<{ id: number; clientName: string; date: string; dinerCode: string; dinerName: string; snackType: string; amount: number; paymentMethod: string }> = [];
+  const query = async (sql: string, values: any[] = []): Promise<any> => {
+    if (sql.includes("SELECT id FROM client_names")) return [[{ id: 1 }]];
+    if (sql.includes("SELECT name FROM meal_diners")) return [[{ name: "Diner" }]];
+    if (sql.includes("INSERT INTO meal_register_tp_entries")) {
+      assert.deepEqual(values.slice(2, 6), ["TP_SNACK", 2, 20, 40]);
+      return [{ insertId: 1 }];
+    }
+    if (sql.includes("INSERT INTO meal_register_snack_entries")) {
+      const [clientName, date, dinerCode, dinerName, snackType, amount, paymentMethod] = values;
+      if (snacks.some((entry) => entry.clientName === clientName && entry.date === date && entry.dinerCode === dinerCode && entry.snackType === snackType)) {
+        throw Object.assign(new Error("duplicate"), { code: "ER_DUP_ENTRY" });
+      }
+      const id = snacks.length + 1;
+      snacks.push({ id, clientName, date, dinerCode, dinerName, snackType, amount, paymentMethod });
+      return [{ insertId: id }];
+    }
+    if (sql.includes("DELETE FROM meal_register_snack_entries")) {
+      const index = snacks.findIndex((entry) => entry.id === values[0] && entry.clientName === values[1]);
+      if (index < 0) return [{ affectedRows: 0 }];
+      snacks.splice(index, 1);
+      return [{ affectedRows: 1 }];
+    }
+    if (sql.includes("FROM meal_register_snack_entries") && sql.includes("GROUP BY")) {
+      const [, clientName, start, end] = values;
+      return [snacks.filter((entry) => entry.clientName === clientName && entry.date >= start && entry.date < end).map((entry) => ({
+        periodKey: entry.date, paymentMethod: entry.paymentMethod, amount: entry.amount,
+      }))];
+    }
+    if (sql.includes("FROM meal_register_snack_entries")) return [snacks.filter((entry) => entry.clientName === values[0] && entry.date === values[1])];
+    if (sql.includes("GROUP BY")) return [[]];
+    throw new Error(`Unexpected SQL: ${sql}`);
+  };
+  const connection = { query, async beginTransaction() {}, async commit() {}, async rollback() {}, release() {} };
+  const pool = { query, async getConnection() { return connection; } } as unknown as Pool;
+  const allow: RequestHandler = (_req, _res, next) => next();
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => { req.session = { role: "admin", userId: 7 } as typeof req.session; next(); });
+  registerMealRegisterRoutes(app, pool, () => allow, allow);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Server did not start");
+  const base = `http://127.0.0.1:${address.port}/api/meal-register`;
+  const post = (snackType: string, paymentMethod = "cash") => fetch(`${base}/snacks`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ clientName: "Client", date: "2026-12-24", dinerCode: "1", snackType, paymentMethod }),
+  });
+  try {
+    assert.equal((await post("evening")).status, 201);
+    assert.equal((await post("night", "online")).status, 201);
+    assert.equal((await post("evening")).status, 409);
+    assert.equal((await post("other")).status, 400);
+    const thirdParty = await fetch(`${base}/tp-entries`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientName: "Client", date: "2026-12-24", mealCode: "TP_SNACK", qty: 2, paymentMethod: "cash" }),
+    });
+    assert.equal(thirdParty.status, 201);
+    assert.equal(((await thirdParty.json()) as { totalAmount: number }).totalAmount, 40);
+    const listed = await (await fetch(`${base}/snacks?clientName=Client&date=2026-12-24`)).json() as typeof snacks;
+    assert.deepEqual(listed.map((entry) => [entry.dinerCode, entry.snackType, entry.amount]), [["EMP-001", "evening", 10], ["EMP-001", "night", 10]]);
+    const report = await (await fetch(`${base}/payment-report?clientName=Client&period=month&date=2026-12-24`)).json() as any;
+    assert.deepEqual(report.totals.permanent, { cash: 10, online: 10, unknown: 0 });
+    assert.equal((await fetch(`${base}/snacks/1?clientName=Other`, { method: "DELETE" })).status, 404);
+    assert.equal((await fetch(`${base}/snacks/1?clientName=Client`, { method: "DELETE" })).status, 204);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
 test("employee Excel import validates the client and IDs before committing scoped rows", async () => {
   const writes: unknown[][] = [];
   let committed = false;
@@ -81,7 +153,9 @@ test("payment methods, repeated actions, refunds, legacy residuals and scoped to
           row.amount += amount;
           grouped.set(key, row);
         };
-        if (sql.includes("FROM meal_register_payment_transactions t")) {
+        if (sql.includes("FROM meal_register_snack_entries")) {
+          return [[]];
+        } else if (sql.includes("FROM meal_register_payment_transactions t")) {
           for (const t of transactions) {
             const entry = entries.find((e) => e.id === t.entryId && e.clientName === t.clientName && inRange(e));
             if (entry) add(entry.date, t.paymentMethod, entry.initialPaymentAmount == null, t.amount);
