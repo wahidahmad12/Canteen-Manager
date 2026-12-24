@@ -79,8 +79,8 @@ export default function MealRegisterPage() {
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<number | null>(null);
   const [customMeal, setCustomMeal] = useState<MealType>("Both");
   const [customCash, setCustomCash] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null);
-  const [tpPaymentMethod, setTpPaymentMethod] = useState<PaymentMethod | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
+  const [tpPaymentMethod, setTpPaymentMethod] = useState<PaymentMethod>("cash");
   const [pendingAction, setPendingAction] = useState<{ entry: RegisterEntry; action: EntryAction } | null>(null);
   const [reportPeriod, setReportPeriod] = useState<"month" | "year">("month");
   const [reportDate, setReportDate] = useState(() => localDateKey());
@@ -91,6 +91,7 @@ export default function MealRegisterPage() {
   const [tapQty, setTapQty] = useState(1);
   const [showAllMenu, setShowAllMenu] = useState(false);
   const [confirmClearTp, setConfirmClearTp] = useState(false);
+  const dinerCodeRef = useRef<HTMLInputElement>(null);
   const legacyFileRef = useRef<HTMLInputElement>(null);
   const today = localDateKey();
 
@@ -124,8 +125,8 @@ export default function MealRegisterPage() {
     setDinerCode("");
     setEmployeeNameSearch("");
     setSelectedEmployeeId(null);
-    setPaymentMethod(null);
-    setTpPaymentMethod(null);
+    setPaymentMethod("cash");
+    setTpPaymentMethod("cash");
   }, [selectedClient]);
   const weekday = weekdayFor(date);
   const locale = lang === "hi" ? "hi-IN" : lang === "bn" ? "bn-BD" : "en";
@@ -157,8 +158,9 @@ export default function MealRegisterPage() {
       setDinerCode("");
       setEmployeeNameSearch("");
       setSelectedEmployeeId(null);
-      setPaymentMethod(null);
+      setPaymentMethod("cash");
       setCustomCash("");
+      dinerCodeRef.current?.focus();
       invalidate();
     },
     onError: (error: DuplicateError) => {
@@ -180,7 +182,7 @@ export default function MealRegisterPage() {
   const tpAddMutation = useMutation({
     mutationFn: ({ mealCode, qty, method }: { mealCode: TpMealCode; qty: number; method: PaymentMethod }) =>
       apiRequest("POST", "/api/meal-register/tp-entries", { date, mealCode, qty, paymentMethod: method, clientName: selectedClient }),
-    onSuccess: () => { setTpPaymentMethod(null); invalidate(); },
+    onSuccess: () => { setTpPaymentMethod("cash"); invalidate(); },
     onError: (error: Error) => toast({ title: error.message, variant: "destructive" }),
   });
   const tpDeleteMutation = useMutation({
@@ -511,7 +513,7 @@ export default function MealRegisterPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto]">
-              <div className="space-y-1"><Label htmlFor="quick-diner-code">{tr("employeeId")}</Label><Input id="quick-diner-code" inputMode="numeric" list="meal-diner-options" value={dinerCode} onChange={(event) => onCodeChange(event.target.value)} onKeyDown={(event) => event.key === "Enter" && (event.preventDefault(), addEntry("Both", 25))} placeholder={tr("dinerCodePlaceholder")} autoComplete="off" className="uppercase" /><datalist id="meal-diner-options">{diners.map (diner => <option key={diner.id} value={diner.dinerCode}>{diner.name}</option>)}</datalist>{matchedEmployee && <p className="text-xs">{matchedEmployee.name} · {tr("employeeId")}: {matchedEmployee.dinerCode}</p>}{employeeMatches.length > 1 && <div className="space-y-1"><p className="text-xs text-amber-700">{tr("selectEmployeeMatch")}</p>{employeeMatches.map((employee) => <Button key={employee.id} type="button" size="sm" variant={employee.id === matchedEmployee?.id ? "default" : "outline"} onClick={() => setSelectedEmployeeId(employee.id)}>{employee.dinerCode} · {employee.name} {employee.oldEmployeeId && `(${employee.oldEmployeeId})`}</Button>)}</div>}</div>
+              <div className="space-y-1"><Label htmlFor="quick-diner-code">{tr("employeeId")}</Label><Input ref={dinerCodeRef} id="quick-diner-code" inputMode="numeric" list="meal-diner-options" value={dinerCode} onChange={(event) => onCodeChange(event.target.value)} onKeyDown={(event) => event.key === "Enter" && (event.preventDefault(), addEntry("Both", 25))} placeholder={tr("dinerCodePlaceholder")} autoComplete="off" className="uppercase" /><datalist id="meal-diner-options">{diners.map (diner => <option key={diner.id} value={diner.dinerCode}>{diner.name}</option>)}</datalist>{matchedEmployee && <p className="text-xs">{matchedEmployee.name} · {tr("employeeId")}: {matchedEmployee.dinerCode}</p>}{employeeMatches.length > 1 && <div className="space-y-1"><p className="text-xs text-amber-700">{tr("selectEmployeeMatch")}</p>{employeeMatches.map((employee) => <Button key={employee.id} type="button" size="sm" variant={employee.id === matchedEmployee?.id ? "default" : "outline"} onClick={() => setSelectedEmployeeId(employee.id)}>{employee.dinerCode} · {employee.name} {employee.oldEmployeeId && `(${employee.oldEmployeeId})`}</Button>)}</div>}</div>
               <div className="space-y-1"><Label htmlFor="quick-diner-name">{tr("employeeName")}</Label><Input id="quick-diner-name" value={employeeNameSearch} onChange={(event) => onEmployeeNameSearchChange(event.target.value)} placeholder={tr("searchDiners")} autoComplete="off" className="md:text-base" /></div>
               <div className="flex items-end gap-2">
                 <div className="min-w-0 flex-1 space-y-1"><Label htmlFor="custom-meal">{tr("mealType")}</Label><select id="custom-meal" value={customMeal} onChange={(event) => setCustomMeal(event.target.value as MealType)} className="h-10 w-full rounded-md border bg-background px-3 text-sm">{MEAL_TYPES.map((type) => <option key={type} value={type}>{type === "BF" ? `${tr("breakfast")} ₹5` : type === "Lunch" ? `${tr("lunch")} ₹20` : `${tr("bothMeals")} ₹25`}</option>)}</select></div>
