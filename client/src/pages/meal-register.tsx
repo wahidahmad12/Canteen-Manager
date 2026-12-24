@@ -12,6 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useLang } from "@/contexts/language-context";
 import { apiRequest } from "@/lib/queryClient";
 import { calculatePaymentTotals, type PaymentMethod, type PaymentTotals, type PaymentTransaction } from "@/lib/meal-payment-report";
+import { addDailyReportSheets, dailyReportCss, dailyReportHtml, makeDailyCanteenReport, saveDailyReportPdf } from "@/lib/meal-register-daily-report";
 import { Link } from "wouter";
 import {
   addLunch20,
@@ -337,53 +338,13 @@ export default function MealRegisterPage() {
     }
   };
 
+  const dailyReport = useMemo(() => makeDailyCanteenReport(selectedClient, date, entries, snacks, tpEntries), [selectedClient, date, entries, snacks, tpEntries]);
+  const reportReady = !!selectedClient && !!date && registerQuery.isSuccess && !registerQuery.isFetching && snackQuery.isSuccess && !snackQuery.isFetching;
   const exportExcel = async () => {
     try {
       const ExcelJS = (await import("exceljs")).default;
       const workbook = new ExcelJS.Workbook();
-      const summary = workbook.addWorksheet("Daily Summary");
-      summary.addRows([
-        ["Daily Canteen Register", selectedClient, date, weekdayName],
-        ["Category", "Count", "Amount"],
-        ["Permanent Breakfast", permanentStats.bfCount, permanentStats.bfAmount],
-        ["Permanent Lunch", permanentStats.lunchCount, permanentStats.lunchAmount],
-        ["Pending Due", "", permanentStats.due],
-        ["Pending Return", "", permanentStats.returnAmount],
-        ["Permanent Evening Snacks", snacks.filter((entry) => entry.snackType === "evening").length, snacks.filter((entry) => entry.snackType === "evening").reduce((sum, entry) => sum + entry.amount, 0)],
-        ["Permanent Night Snacks", snacks.filter((entry) => entry.snackType === "night").length, snacks.filter((entry) => entry.snackType === "night").reduce((sum, entry) => sum + entry.amount, 0)],
-        ["Permanent Net", "", permanentStats.net + snackTotal],
-        ["Third Party Meals", thirdPartyStats.breakfastCount + thirdPartyStats.lunchCount + thirdPartyStats.totals.TP_SNACK.qty, thirdPartyStats.amount],
-        ["Grand Net", "", permanentStats.net + snackTotal + thirdPartyStats.amount],
-        [],
-        ["Payment method", "Permanent", "Third Party", "Total"],
-        ...(["cash", "online", "unknown"] as const).map((method) => [
-          method === "unknown" ? tr("unknownPayment") : tr(method),
-          permanentPayments[method], thirdPartyPayments[method], permanentPayments[method] + thirdPartyPayments[method],
-        ]),
-      ]);
-      const register = workbook.addWorksheet("Register");
-      register.addRow(["#", "Employee ID", "Employee Name", "Meal", "BF ₹", "Lunch ₹", "Morning", "Due", "Return", "Lunch", "Net", "Cash", "Online", "Unknown", "Status"]);
-      entries.slice().reverse().forEach((entry, index) => {
-        const ev = evaluateEntry(entry);
-        const payments = calculatePaymentTotals([{ net: ev.netPaid, payments: entry.payments ?? [] }]);
-        register.addRow([index + 1, entry.dinerCode, entry.dinerName, entry.mealType, ev.bfPaidAmt, ev.lunchPaidAmt,
-          entry.morningCash, entry.originalDue, entry.originalReturn, entry.lunchCash, ev.netPaid, payments.cash, payments.online, payments.unknown, ev.statusLabel]);
-      });
-      const snackSheet = workbook.addWorksheet("Permanent Snacks");
-      snackSheet.addRow(["Employee ID", "Employee Name", "Snack", "Amount", "Payment method", "Warning"]);
-      snacks.slice().reverse().forEach((entry) => snackSheet.addRow([
-        entry.dinerCode, entry.dinerName, entry.snackType, entry.amount, entry.paymentMethod,
-        entry.snackType === "night" && eveningDiners.has(entry.dinerCode) ? tr("bothSnacksWarning") : "",
-      ]));
-      const thirdParty = workbook.addWorksheet("Third Party");
-      thirdParty.addRow(["Meal", "Rate", "Count", "Amount", "Cash", "Online", "Unknown"]);
-      (Object.keys(TP_MEAL_CATALOG) as TpMealCode[]).forEach((code) => {
-        const payments = calculatePaymentTotals(tpEntries.filter((entry) => entry.mealCode === code).map((entry) => ({
-          net: Number(entry.totalAmount),
-          payments: [{ paymentMethod: entry.paymentMethod, amount: Number(entry.totalAmount) }],
-        })));
-        thirdParty.addRow([TP_MEAL_CATALOG[code].label, TP_MEAL_CATALOG[code].price, thirdPartyStats.totals[code].qty, thirdPartyStats.totals[code].amount, payments.cash, payments.online, payments.unknown]);
-      });
+      addDailyReportSheets(workbook, dailyReport);
       const buffer = await workbook.xlsx.writeBuffer();
       const clientFilePart = selectedClient.replace(/[^A-Za-z0-9_-]+/g, "_");
       downloadBlob(new Blob([new Uint8Array(buffer)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `Canteen_Register_${clientFilePart}_${date}.xlsx`);
@@ -393,64 +354,22 @@ export default function MealRegisterPage() {
   };
   const exportPdf = async () => {
     try {
-      const { jsPDF } = await import("jspdf");
-      const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
-      doc.setFontSize(15);
-      doc.text(`Daily Canteen Register — ${selectedClient} — ${date} (${weekdayName})`, 12, 14);
-      doc.setFontSize(9);
-      doc.text(`Permanent net ${formatMoney(permanentStats.net + snackTotal)} · Third party ${formatMoney(thirdPartyStats.amount)} · Grand net ${formatMoney(permanentStats.net + snackTotal + thirdPartyStats.amount)}`, 12, 21);
-      doc.text(`Permanent: ${paymentBreakdown(permanentPayments)}`, 12, 26);
-      doc.text(`Third party: ${paymentBreakdown(thirdPartyPayments)}`, 12, 31);
-      const rows = entries.slice().reverse();
-      let y = 40;
-      const headings = ["#", "Code", "Name", "Meal", "BF", "Lunch", "Morning", "Due", "Return", "Lunch", "Net", "Status"];
-      const widths = [9, 22, 38, 17, 15, 15, 19, 17, 17, 19, 17, 52];
-      let x = 10;
-      headings.forEach((heading, index) => {
-        doc.text(heading, x, y);
-        x += widths[index];
-      });
-      y += 6;
-      rows.forEach((entry, index) => {
-        if (y > 190) { doc.addPage(); y = 16; }
-        const ev = evaluateEntry(entry);
-        const cells = [String(index + 1), entry.dinerCode, entry.dinerName || "-", entry.mealType,
-          String(ev.bfPaidAmt), String(ev.lunchPaidAmt), String(entry.morningCash), String(ev.activeDue),
-          String(ev.activeReturn), String(entry.lunchCash), String(ev.netPaid), ev.statusLabel];
-        let cellX = 10;
-        cells.forEach((cell, cellIndex) => {
-          doc.text(doc.splitTextToSize(cell, widths[cellIndex] - 2), cellX, y);
-          cellX += widths[cellIndex];
-        });
-        if (y > 180) { doc.addPage(); y = 16; }
-        y += 6;
-        doc.text("Permanent Snacks", 10, y);
-        y += 6;
-        snacks.slice().reverse().forEach((entry) => {
-          if (y > 195) { doc.addPage(); y = 16; }
-          doc.text(`${entry.dinerCode} - ${entry.dinerName} - ${entry.snackType} - Rs ${entry.amount} - ${entry.paymentMethod}${entry.snackType === "night" && eveningDiners.has(entry.dinerCode) ? " - Evening also taken" : ""}`, 12, y);
-          y += 5;
-        });
-        y += 6;
-      });
-      if (y > 180) { doc.addPage(); y = 16; }
-      y += 4;
-      doc.setFontSize(11);
-      doc.text(tr("thirdParty"), 10, y);
-      y += 7;
-      doc.setFontSize(8);
-      (Object.keys(TP_MEAL_CATALOG) as TpMealCode[]).forEach((code) => {
-        if (y > 195) { doc.addPage(); y = 16; }
-        const labelKey = { TP_BF: "tpBreakfast", TP_SNACK: "eveningSnacks", TP_VEG: "tpVegLunch", TP_EGG: "tpEggLunch", TP_FISH: "tpFishLunch", TP_CHICKEN: "tpChickenLunch", TP_OUTSIDE: "tpOutsideLunch" }[code] as Parameters<typeof tr>[0];
-        const meal = TP_MEAL_CATALOG[code];
-        const total = thirdPartyStats.totals[code];
-        doc.text(`${tr(labelKey)} · ${tr("rate")} ${formatMoney(meal.price)} · ${tr("count")} ${total.qty} · ${tr("netCollection")} ${formatMoney(total.amount)}`, 12, y);
-        y += 5;
-      });
-      doc.save(`Canteen_Register_${date}.pdf`);
+      await saveDailyReportPdf(dailyReport, `Canteen_Register_${date}.pdf`);
     } catch (error) {
       toast({ title: tr("exportPdf"), description: error instanceof Error ? error.message : undefined, variant: "destructive" });
     }
+  };
+  const printDailyReport = () => {
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) {
+      toast({ title: tr("printA4"), description: "Allow pop-ups to print the report.", variant: "destructive" });
+      return;
+    }
+    printWindow.document.open();
+    printWindow.document.write(`<!doctype html><html><head><title>Canteen Register</title><style>${dailyReportCss}</style></head><body>${dailyReportHtml(dailyReport)}</body></html>`);
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.print();
   };
   const exportPaymentReport = async (format: "excel" | "pdf") => {
     const report = paymentReportQuery.data;
@@ -552,9 +471,9 @@ export default function MealRegisterPage() {
               <Input id="register-date" type="date" value={date} onChange={(event) => setDate(event.target.value)} className="no-print h-8 w-auto border-0 bg-transparent px-1 text-sm font-semibold text-white [color-scheme:dark]" />
             </div>
             <div className="no-print flex flex-wrap gap-2">
-              <Button disabled={!snackQuery.isSuccess} className="border-0 bg-emerald-600 text-white hover:bg-emerald-500" onClick={exportExcel}><Download className="mr-2 h-4 w-4" />{tr("exportExcel")}</Button>
-              <Button disabled={!snackQuery.isSuccess} className="border-0 bg-rose-600 text-white hover:bg-rose-500" onClick={exportPdf}><Download className="mr-2 h-4 w-4" />{tr("exportPdf")}</Button>
-              <Button disabled={!snackQuery.isSuccess} className="border-0 bg-blue-600 text-white hover:bg-blue-500" onClick={() => window.print()}><Printer className="mr-2 h-4 w-4" />{tr("printA4")}</Button>
+              <Button disabled={!reportReady} className="border-0 bg-emerald-600 text-white hover:bg-emerald-500" onClick={exportExcel}><Download className="mr-2 h-4 w-4" />{tr("exportExcel")}</Button>
+              <Button disabled={!reportReady} className="border-0 bg-rose-600 text-white hover:bg-rose-500" onClick={exportPdf}><Download className="mr-2 h-4 w-4" />{tr("exportPdf")}</Button>
+              <Button disabled={!reportReady} className="border-0 bg-blue-600 text-white hover:bg-blue-500" onClick={printDailyReport}><Printer className="mr-2 h-4 w-4" />{tr("printA4")}</Button>
             </div>
             {user?.role === "admin" && (
               <>
@@ -567,6 +486,7 @@ export default function MealRegisterPage() {
         {!selectedClient && <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">{hasClientAssignment ? tr("clientRequired") : tr("clientAssignmentMissing")}</div>}
         {date !== today && !(currentTime.period === "night" && date === currentTime.shiftDate) && <div role="alert" className="rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-sm font-semibold text-red-800">{tr("selectedDateWarning")} {date}</div>}
         {selectedClient && snackQuery.isError && <div role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{snackQuery.error.message}</div>}
+        {selectedClient && registerQuery.isError && <div role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{registerQuery.error.message}</div>}
 
         {snackQuery.isSuccess && <section className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
           {cards.map((card, index) => <Card key={card.title} className={`rounded-xl border-2 shadow-sm ${card.color}`}>
