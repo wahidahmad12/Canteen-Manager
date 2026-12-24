@@ -1,6 +1,9 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./index.css";
+import { queryClient } from "./lib/queryClient";
+import { syncOfflineQueue } from "./lib/offline-queue";
+import { toast } from "./hooks/use-toast";
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, "");
 if (apiBaseUrl) {
@@ -33,3 +36,22 @@ if (apiBaseUrl) {
 }
 
 createRoot(document.getElementById("root")!).render(<App />);
+
+async function syncPending() {
+  if (!navigator.onLine) return;
+  const { synced, failed } = await syncOfflineQueue().catch(() => ({ synced: 0, failed: 0 }));
+  if (synced > 0) {
+    toast({ title: "Offline data sync ho gaya", description: `${synced} entries database mein save hui.` });
+    queryClient.invalidateQueries();
+  }
+  if (failed > 0) {
+    toast({
+      title: "Kuch entries save nahi hui",
+      description: `${failed} entries server ne reject kar di. Dobara enter karein.`,
+      variant: "destructive",
+    });
+  }
+}
+
+window.addEventListener("online", syncPending);
+void syncPending();
