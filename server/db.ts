@@ -670,6 +670,19 @@ async function initPool(): Promise<void> {
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     KEY idx_meal_payment_entry (client_name, entry_id, id)
   )`);
+  await pool.execute(`CREATE TABLE IF NOT EXISTS meal_register_snack_entries (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    client_name VARCHAR(255) NOT NULL,
+    entry_date DATE NOT NULL,
+    diner_code VARCHAR(30) NOT NULL,
+    diner_name VARCHAR(255) NOT NULL,
+    snack_type VARCHAR(10) NOT NULL,
+    amount DECIMAL(10,2) NOT NULL,
+    payment_method VARCHAR(10) NOT NULL,
+    created_by INT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_meal_snack_day_diner (client_name, entry_date, diner_code, snack_type)
+  )`);
   await pool.execute(`CREATE TABLE IF NOT EXISTS daily_entry_locks (
     form_name VARCHAR(80) NOT NULL,
     entry_date DATE NOT NULL,

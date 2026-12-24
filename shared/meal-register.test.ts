@@ -1,5 +1,26 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { canteenMealVisibility, canteenTime } from "./meal-register";
+
+test("admins see all choices and workers see only the current snack or existing meals", () => {
+  for (const period of ["regular", "evening", "night"] as const) {
+    assert.deepEqual(canteenMealVisibility(true, period), { regular: true, evening: true, night: true });
+    assert.deepEqual(canteenMealVisibility(false, period), {
+      regular: period === "regular", evening: period === "evening", night: period === "night",
+    });
+  }
+});
+
+test("snack availability and overnight shift date use India time across boundaries", () => {
+  const at = (time: string) => canteenTime(new Date(time));
+  assert.equal(at("2026-12-24T11:29:00Z").period, "regular");
+  assert.equal(at("2026-12-24T11:30:00Z").period, "evening");
+  assert.equal(at("2026-12-24T14:00:00Z").period, "regular");
+  assert.equal(at("2026-12-24T16:30:00Z").period, "night");
+  assert.deepEqual(at("2026-12-24T19:30:00Z"), { date: "2026-12-25", shiftDate: "2026-12-24", period: "night" });
+  assert.deepEqual(at("2026-12-24T21:30:00Z"), { date: "2026-12-25", shiftDate: "2026-12-25", period: "regular" });
+  assert.equal(at("2026-12-31T19:30:00Z").shiftDate, "2026-12-31");
+});
 import {
   addLunchDue,
   createCalculatedEntry,
