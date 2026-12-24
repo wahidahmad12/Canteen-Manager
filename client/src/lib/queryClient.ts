@@ -1,4 +1,11 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
+import {
+  isNetworkError,
+  isQueueable,
+  offlineQueuedResponse,
+  queueRequest,
+} from "./offline-queue";
+import { toast } from "@/hooks/use-toast";
 
 async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
@@ -12,12 +19,30 @@ export async function apiRequest(
   url: string,
   data?: unknown | undefined,
 ): Promise<Response> {
-  const res = await fetch(url, {
-    method,
-    headers: data ? { "Content-Type": "application/json" } : {},
-    body: data ? JSON.stringify(data) : undefined,
-    credentials: "include",
-  });
+  const queueOffline = async () => {
+    await queueRequest(method, url, data);
+    toast({
+      title: "Internet nahi hai",
+      description: "Data browser mein save hua. Online aane par database mein save ho jayega.",
+    });
+    return offlineQueuedResponse();
+  };
+
+  const canQueue = isQueueable(method, url);
+  if (canQueue && !navigator.onLine) return queueOffline();
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: data ? { "Content-Type": "application/json" } : {},
+      body: data ? JSON.stringify(data) : undefined,
+      credentials: "include",
+    });
+  } catch (err) {
+    if (canQueue && isNetworkError(err)) return queueOffline();
+    throw err;
+  }
 
   await throwIfResNotOk(res);
   return res;
