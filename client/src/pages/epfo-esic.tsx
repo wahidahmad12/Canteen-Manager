@@ -12,6 +12,7 @@ import { useClientNames, useCurrentUser } from "@/hooks/use-reports";
 import { ArrowLeft, Download, Building2, Loader2, FileSpreadsheet } from "lucide-react";
 import { Link } from "wouter";
 import type { Employee, SalaryRecord } from "@shared/schema";
+import { buildEpfoArrearText } from "@/lib/epfo-arrear-export";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 
@@ -58,7 +59,7 @@ export default function EpfoEsicPage() {
       queryKey: ["/api/salary", { clientName: cn, month, year, trigger: loadTrigger }] as const,
       queryFn: async () => {
         const res = await fetch(`/api/salary?clientName=${encodeURIComponent(cn)}&month=${month}&year=${year}`, { credentials: "include" });
-        if (!res.ok) return [];
+        if (!res.ok) throw new Error(`Failed to load salary data for ${cn}`);
         return res.json() as Promise<SalaryRecord[]>;
       },
       enabled: loadTrigger > 0 && !!cn && !!month && !!year,
@@ -103,6 +104,7 @@ export default function EpfoEsicPage() {
       const epfEpsDiff = epfContri - epsContri;
 
       return {
+        employeeId: emp.id,
         uan: emp.uanNo || "",
         memberName: emp.name,
         clientName: emp.clientName,
@@ -176,6 +178,29 @@ export default function EpfoEsicPage() {
     const label = selectedClient === "__all__" ? "All" : selectedClient.replace(/\s+/g, '_');
     downloadTextFile(text, `ECR_${label}_${MONTHS[month - 1]}_${year}.txt`);
     toast({ title: "ECR Text file exported" });
+  };
+
+  const exportArrearTextFile = () => {
+    if (loadTrigger === 0 || salaryQueries.length === 0 || salaryQueries.some(q => q.isFetching || !q.isSuccess)) {
+      toast({ title: "Load salary data successfully before exporting arrears", variant: "destructive" });
+      return;
+    }
+    const rows = epfoData.filter(row => salaryMap.has(row.employeeId));
+    if (rows.length === 0) {
+      toast({ title: "No EPFO arrear data to export", variant: "destructive" });
+      return;
+    }
+
+    let text: string;
+    try {
+      text = buildEpfoArrearText(rows);
+    } catch (error) {
+      toast({ title: "Cannot export arrear data", description: error instanceof Error ? error.message : "Invalid arrear data.", variant: "destructive" });
+      return;
+    }
+    const label = selectedClient === "__all__" ? "All" : selectedClient.replace(/\s+/g, '_');
+    downloadTextFile(text, `ARREAR_ECR_${label}_${MONTHS[month - 1]}_${year}.txt`);
+    toast({ title: "EPFO arrear text file exported" });
   };
 
   const buildEcrText = (rows: typeof epfoData) => {
@@ -498,6 +523,9 @@ export default function EpfoEsicPage() {
 
           <TabsContent value="epfo" className="space-y-3">
             <div className="flex justify-end gap-2 flex-wrap">
+              <Button variant="outline" size="sm" onClick={exportArrearTextFile} className="gap-1.5 text-xs sm:text-sm" data-testid="button-export-arrear-ecr">
+                <FileSpreadsheet className="w-4 h-4 shrink-0" /> <span className="hidden sm:inline">Export</span> Arrear Text
+              </Button>
               <Button variant="outline" size="sm" onClick={exportEcrTextFile} className="gap-1.5 text-xs sm:text-sm" data-testid="button-export-ecr">
                 <FileSpreadsheet className="w-4 h-4 shrink-0" /> <span className="hidden sm:inline">Export</span> ECR Text
               </Button>
@@ -505,6 +533,7 @@ export default function EpfoEsicPage() {
                 <Download className="w-4 h-4 shrink-0" /> <span className="hidden sm:inline">Export</span> EPFO Excel
               </Button>
             </div>
+            <p className="text-xs text-muted-foreground">Arrear Text uses the selected month's full EPFO wages and contributions for employees with saved salary records; it does not calculate wage differences.</p>
             <Card>
               <CardContent className="p-0">
                 <div className="overflow-x-auto">
