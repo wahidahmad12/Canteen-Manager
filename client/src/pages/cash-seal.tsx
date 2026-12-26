@@ -16,6 +16,7 @@ import { useCreateCashSeal, useUpdateCashSeal, useDeleteCashSeal, useCashSeals, 
 import { queryClient } from "@/lib/queryClient";
 import { useLocation } from "wouter";
 import { bananaRateForDate } from "@shared/banana-rate";
+import { highestExpenseDates } from "@/lib/cash-seal-expense-highlights";
 
 // ── Rates ─────────────────────────────────────────────────────────
 const PS_RATES = { bf: 5, ln: 20, ev: 10, nt: 10 };
@@ -485,7 +486,7 @@ export default function CashSeal() {
   const updateMutation = useUpdateCashSeal();
   const deleteMutation = useDeleteCashSeal();
   const { data: records = [], isLoading: recordsLoading } = useCashSeals();
-  const { data: bananaRateSchedule = [] } = useBananaRates();
+  const { data: bananaRateSchedule = [], isSuccess: ratesReady, isError: ratesError } = useBananaRates();
   const bananaRate = bananaRateForDate(format(date, "yyyy-MM-dd"), bananaRateSchedule);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
@@ -909,6 +910,12 @@ export default function CashSeal() {
       return true;
     });
 
+    const highPeriod = filterMonth === "all" ? "year" : "month";
+    const highestDates = ratesReady ? highestExpenseDates(
+      filtered.map(seal => ({ date: seal.date || "", expense: calcTotals(seal, bananaRateSchedule).expense })),
+      highPeriod,
+    ) : new Set<string>();
+
     const totals = filtered.reduce((acc, s) => {
       const t = calcTotals(s, bananaRateSchedule);
       const _n = (v: any) => Number(v) || 0;
@@ -1071,6 +1078,11 @@ export default function CashSeal() {
                   {filtered.length} record{filtered.length !== 1 ? "s" : ""}
                 </div>
               </div>
+              <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">
+                {ratesError ? "Unable to load banana rates; expense highlights are unavailable." :
+                  !ratesReady ? "Loading expense rates..." :
+                  highPeriod === "year" ? "Red: highest daily expense in each year." : "Light red: highest daily expense in each month."}
+              </p>
             </div>
 
             {/* ── Table ── */}
@@ -1111,6 +1123,7 @@ export default function CashSeal() {
                           + (n(seal.incomeTpEveningCashQty) + n(seal.incomeTpEveningOnlineQty)) * TP_RATES.ev
                           + (n(seal.incomeTpNightCashQty) + n(seal.incomeTpNightOnlineQty)) * TP_RATES.nt;
                         const { income, expense, balance } = calcTotals(seal, bananaRateSchedule);
+                        const isHighest = highestDates.has((seal.date || "").slice(0, 10));
                         const isEven = idx % 2 === 0;
                         return (
                           <tr key={seal.id} className={`${isEven ? "bg-white dark:bg-slate-800" : "bg-slate-50 dark:bg-slate-800/60"} hover:bg-teal-50/50 dark:hover:bg-teal-900/10 transition-colors`}>
@@ -1135,8 +1148,9 @@ export default function CashSeal() {
                             <td className="px-3 py-2.5">
                               <span className="text-sm font-bold font-mono text-emerald-700 dark:text-emerald-400">{fmtN(income)}</span>
                             </td>
-                            <td className="px-3 py-2.5">
-                              <span className="text-sm font-mono text-rose-600 dark:text-rose-400">{expense > 0 ? fmtN(expense) : <span className="text-slate-300">—</span>}</span>
+                            <td className={`px-3 py-2.5 ${isHighest ? highPeriod === "year" ? "bg-red-700 text-white" : "bg-red-100 text-red-900 dark:bg-red-900/50 dark:text-red-100" : ""}`}>
+                              <span className={`text-sm font-mono ${isHighest ? "font-bold" : "text-rose-600 dark:text-rose-400"}`}>{expense > 0 ? fmtN(expense) : <span className="text-slate-300">—</span>}</span>
+                              {isHighest && <div className="text-[10px] font-semibold">{highPeriod === "year" ? "Yearly high" : "Monthly high"}</div>}
                             </td>
                             <td className="px-3 py-2.5">
                               <span className={`text-sm font-bold font-mono ${balance >= 0 ? "text-sky-700 dark:text-sky-400" : "text-orange-600 dark:text-orange-400"}`}>{fmtN(balance)}</span>
@@ -1203,6 +1217,7 @@ export default function CashSeal() {
                 <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-700">
                   {filtered.map((seal: any, idx: number) => {
                     const { income, expense, balance } = calcTotals(seal, bananaRateSchedule);
+                    const isHighest = highestDates.has((seal.date || "").slice(0, 10));
                     return (
                       <div key={seal.id} className="p-3">
                         <div className="flex items-center justify-between mb-2.5">
@@ -1255,9 +1270,10 @@ export default function CashSeal() {
                             <div className="text-[10px] text-emerald-600 font-semibold mb-0.5">Income</div>
                             <div className="text-xs font-bold font-mono text-emerald-700">{fmtN(income)}</div>
                           </div>
-                          <div className="bg-rose-50 dark:bg-rose-900/20 rounded-lg p-2 text-center">
-                            <div className="text-[10px] text-rose-600 font-semibold mb-0.5">Expense</div>
-                            <div className="text-xs font-bold font-mono text-rose-700">{fmtN(expense)}</div>
+                          <div className={`rounded-lg p-2 text-center ${isHighest ? highPeriod === "year" ? "bg-red-700 text-white" : "bg-red-100 text-red-900 dark:bg-red-900/50 dark:text-red-100" : "bg-rose-50 dark:bg-rose-900/20 text-rose-700 dark:text-rose-300"}`}>
+                            <div className="text-[10px] font-semibold mb-0.5">Expense</div>
+                            <div className="text-xs font-bold font-mono">{fmtN(expense)}</div>
+                            {isHighest && <div className="text-[10px] font-semibold">{highPeriod === "year" ? "Yearly high" : "Monthly high"}</div>}
                           </div>
                           <div className={`rounded-lg p-2 text-center ${balance >= 0 ? "bg-sky-50 dark:bg-sky-900/20" : "bg-orange-50 dark:bg-orange-900/20"}`}>
                             <div className={`text-[10px] font-semibold mb-0.5 ${balance >= 0 ? "text-sky-600" : "text-orange-600"}`}>Balance</div>
