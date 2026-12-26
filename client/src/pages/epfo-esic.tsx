@@ -12,7 +12,7 @@ import { useClientNames, useCurrentUser } from "@/hooks/use-reports";
 import { ArrowLeft, Download, Building2, Loader2, FileSpreadsheet } from "lucide-react";
 import { Link } from "wouter";
 import type { Employee, SalaryRecord } from "@shared/schema";
-import { buildEpfoArrearText } from "@/lib/epfo-arrear-export";
+import { buildEpfoArrearFilename, buildEpfoArrearText, splitEpfoArrearText } from "@/lib/epfo-arrear-export";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 
@@ -191,16 +191,21 @@ export default function EpfoEsicPage() {
       return;
     }
 
-    let text: string;
+    let files: string[];
     try {
-      text = buildEpfoArrearText(rows);
+      files = splitEpfoArrearText(buildEpfoArrearText(rows));
     } catch (error) {
       toast({ title: "Cannot export arrear data", description: error instanceof Error ? error.message : "Invalid arrear data.", variant: "destructive" });
       return;
     }
-    const label = selectedClient === "__all__" ? "All" : selectedClient.replace(/\s+/g, '_');
-    downloadTextFile(text, `ARREAR_ECR_${label}_${MONTHS[month - 1]}_${year}.txt`);
-    toast({ title: "EPFO arrear text file exported" });
+    const label = selectedClient === "__all__" ? "All" : selectedClient;
+    files.forEach((text, index) => {
+      downloadTextFile(text, buildEpfoArrearFilename(label, month, year, index + 1, files.length));
+    });
+    toast({
+      title: files.length === 1 ? "EPFO arrear text file exported" : `${files.length} EPFO arrear text files exported`,
+      description: files.length > 1 ? "Allow multiple downloads in your browser if prompted." : undefined,
+    });
   };
 
   const buildEcrText = (rows: typeof epfoData) => {
@@ -533,7 +538,7 @@ export default function EpfoEsicPage() {
                 <Download className="w-4 h-4 shrink-0" /> <span className="hidden sm:inline">Export</span> EPFO Excel
               </Button>
             </div>
-            <p className="text-xs text-muted-foreground">Arrear Text uses the selected month's full EPFO wages and contributions for employees with saved salary records; it does not calculate wage differences.</p>
+            <p className="text-xs text-muted-foreground">Arrear Text uses the selected month's full EPFO wages and contributions for employees with saved salary records; it does not calculate wage differences. Files are split at 8 MB; allow multiple downloads if prompted.</p>
             <Card>
               <CardContent className="p-0">
                 <div className="overflow-x-auto">
