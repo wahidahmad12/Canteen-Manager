@@ -128,6 +128,7 @@ function AuthenticatedRouter() {
       <Route path="/report/:id">{(params) => <PermRoute perm="expense"><ReportForm /></PermRoute>}</Route>
       <Route path="/admin" component={AdminRoute} />
       <Route path="/cash-seal/monthly">{() => <PermRoute perm="cashseal"><CashSealMonthly /></PermRoute>}</Route>
+      <Route path="/cash-seal/yearly">{() => <PermRoute perm="cashseal"><CashSealMonthly yearly /></PermRoute>}</Route>
       <Route path="/cash-seal/:id/pdf">{() => <PermRoute perm="cashseal"><CashSealPDF /></PermRoute>}</Route>
       <Route path="/cash-seal">{() => <PermRoute perm="cashseal"><CashSeal /></PermRoute>}</Route>
       <Route path="/inventory/:id/pdf">{() => <PermRoute perm="inventory"><InventoryPDF /></PermRoute>}</Route>

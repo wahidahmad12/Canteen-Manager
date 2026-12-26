@@ -6,7 +6,7 @@ import { useCashSeals, useBananaRates } from "@/hooks/use-reports";
 import { ArrowLeft, Printer, Loader2, FileBarChart } from "lucide-react";
 import { useLocation } from "wouter";
 import { format, parseISO } from "date-fns";
-import { bananaRateForDate } from "@shared/banana-rate";
+import { cashSealBananaSummary, filterCashSealsByPeriod } from "@/lib/cash-seal-period";
 
 const PS_RATES = { bf: 5, ln: 20, ev: 10, nt: 10 };
 const TP_RATES = { bf: 20, lv: 35, ev: 20, nt: 20 };
@@ -88,22 +88,18 @@ function MonthlySection({ title, color, rows }: { title: string; color: "blue" |
   );
 }
 
-export default function CashSealMonthly() {
+export default function CashSealMonthly({ yearly = false }: { yearly?: boolean }) {
   const now = new Date();
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth() + 1); // 1-12
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
   const [, navigate] = useLocation();
 
-  const { data: allSeals = [], isLoading } = useCashSeals();
-  const { data: bananaRateSchedule = [] } = useBananaRates();
+  const { data: allSeals = [], isLoading, isError: sealsError } = useCashSeals();
+  const { data: bananaRateSchedule = [], isLoading: ratesLoading, isError: ratesError } = useBananaRates();
 
-  // Filter records for selected month/year
-  const filtered = (allSeals as any[]).filter(s => {
-    if (!s.date) return false;
-    const dt = parseDate(s.date);
-    if (!dt) return false;
-    return dt.getMonth() + 1 === selectedMonth && dt.getFullYear() === selectedYear;
-  });
+  const filtered = filterCashSealsByPeriod(allSeals as any[], selectedYear, yearly ? undefined : selectedMonth);
+  const banana = cashSealBananaSummary(filtered, bananaRateSchedule);
+  const periodLabel = yearly ? String(selectedYear) : `${MONTHS[selectedMonth - 1]} ${selectedYear}`;
 
   // Aggregate PS fields
   const agg = filtered.reduce((acc, s) => {
@@ -133,8 +129,6 @@ export default function CashSealMonthly() {
       tpEvOnline: acc.tpEvOnline + n(s.incomeTpEveningOnlineQty),
       tpNtCash: acc.tpNtCash + n(s.incomeTpNightCashQty),
       tpNtOnline: acc.tpNtOnline + n(s.incomeTpNightOnlineQty),
-      expBananaQty: acc.expBananaQty + n(s.expenseBananaQty),
-      expBananaTotal: acc.expBananaTotal + n(s.expenseBananaQty) * bananaRateForDate(s.date, bananaRateSchedule),
       expDahiBharTotal: acc.expDahiBharTotal + n(s.expenseDahiBharQty) * n(s.expenseDahiBharRate),
       expOther: acc.expOther + n(s.expenseOtherAmount),
     };
@@ -145,7 +139,7 @@ export default function CashSealMonthly() {
     tpBfCash: 0, tpBfOnline: 0, tpLvCash: 0, tpLvOnline: 0,
     tpNvCash: 0, tpNvOnline: 0, tpNvCashTotal: 0, tpNvOnlineTotal: 0,
     tpEvCash: 0, tpEvOnline: 0, tpNtCash: 0, tpNtOnline: 0,
-    expBananaQty: 0, expBananaTotal: 0, expDahiBharTotal: 0, expOther: 0,
+    expDahiBharTotal: 0, expOther: 0,
   });
 
   const psRows: AggRow[] = [
@@ -173,8 +167,7 @@ export default function CashSealMonthly() {
   const grandCash   = psCashTotal + tpCashTotal;
   const grandOnline = psOnlineTotal + tpOnlineTotal;
   const grandIncome = psGrandTotal + tpGrandTotal;
-  const monthBananaRate = bananaRateForDate(`${selectedYear}-${String(selectedMonth).padStart(2, "0")}-01`, bananaRateSchedule);
-  const totalExpense = agg.expBananaTotal + agg.expDahiBharTotal + agg.expOther;
+  const totalExpense = banana.amount + agg.expDahiBharTotal + agg.expOther;
   const balance = grandIncome - totalExpense;
 
   const yearOptions = [];
@@ -182,7 +175,7 @@ export default function CashSealMonthly() {
 
   const handlePrint = () => {
     const t = document.title;
-    document.title = `CashSeal_Monthly_${MONTHS[selectedMonth - 1]}_${selectedYear}`;
+    document.title = yearly ? `CashSeal_Yearly_${selectedYear}` : `CashSeal_Monthly_${MONTHS[selectedMonth - 1]}_${selectedYear}`;
     window.print();
     document.title = t;
   };
@@ -195,12 +188,12 @@ export default function CashSealMonthly() {
           <ArrowLeft className="w-4 h-4 mr-1" /> Back
         </Button>
         <div className="flex items-center gap-2 flex-wrap">
-          <Select value={String(selectedMonth)} onValueChange={v => setSelectedMonth(Number(v))}>
+          {!yearly && <Select value={String(selectedMonth)} onValueChange={v => setSelectedMonth(Number(v))}>
             <SelectTrigger className="w-32 h-8 text-xs" data-testid="select-month"><SelectValue /></SelectTrigger>
             <SelectContent>
               {MONTHS.map((m, i) => <SelectItem key={i} value={String(i + 1)}>{m}</SelectItem>)}
             </SelectContent>
-          </Select>
+          </Select>}
           <Select value={String(selectedYear)} onValueChange={v => setSelectedYear(Number(v))}>
             <SelectTrigger className="w-24 h-8 text-xs" data-testid="select-year"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -223,18 +216,20 @@ export default function CashSealMonthly() {
 
         {/* Month/Year info */}
         <div className="flex items-center justify-between text-xs text-gray-700 mb-3 print:mb-2">
-          <div className="font-semibold">Period: {MONTHS[selectedMonth - 1]} {selectedYear}</div>
+          <div className="font-semibold">{yearly ? "Yearly" : "Monthly"} Report — Period: {periodLabel}</div>
           <div className="text-gray-500">{filtered.length} record{filtered.length !== 1 ? "s" : ""} found</div>
         </div>
 
-        {isLoading ? (
+        {isLoading || ratesLoading ? (
           <div className="flex items-center justify-center py-16 print:hidden">
             <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
           </div>
+        ) : sealsError || ratesError ? (
+          <div className="text-center py-16 text-red-600" role="alert">Unable to load cash seals or banana rates. Please try again.</div>
         ) : filtered.length === 0 ? (
           <div className="text-center py-16 print:py-8 text-gray-400">
             <FileBarChart className="w-12 h-12 mx-auto mb-3 opacity-30" />
-            <p className="text-sm">No records found for {MONTHS[selectedMonth - 1]} {selectedYear}</p>
+            <p className="text-sm">No records found for {periodLabel}</p>
           </div>
         ) : (
           <>
@@ -286,14 +281,14 @@ export default function CashSealMonthly() {
             {/* Expense summary */}
             {totalExpense > 0 && (
               <div className="mb-4">
-                <div className="bg-red-600 text-white text-center text-sm font-bold py-1.5 rounded-t">Monthly Expense Summary</div>
+                <div className="bg-red-600 text-white text-center text-sm font-bold py-1.5 rounded-t">{yearly ? "Yearly" : "Monthly"} Expense Summary</div>
                 <table className="w-full border-collapse text-xs">
                   <tbody>
-                    {agg.expBananaQty > 0 && (
+                    {banana.quantity > 0 && (
                       <tr>
                         <td className="border border-gray-300 px-2 py-1">Banana</td>
-                        <td className="border border-gray-300 px-2 py-1 text-right font-mono">{agg.expBananaQty} × {fmt(monthBananaRate)}</td>
-                        <td className="border border-gray-300 px-2 py-1 text-right font-mono font-semibold">{fmt(agg.expBananaTotal)}</td>
+                        <td className="border border-gray-300 px-2 py-1 text-right font-mono">{banana.quantity}{banana.rate === null ? " (date-wise rates)" : ` × ${fmt(banana.rate)}`}</td>
+                        <td className="border border-gray-300 px-2 py-1 text-right font-mono font-semibold">{fmt(banana.amount)}</td>
                       </tr>
                     )}
                     {agg.expDahiBharTotal > 0 && (
@@ -339,9 +334,9 @@ export default function CashSealMonthly() {
             <div className="text-xs text-gray-500 mb-4 print:mb-2">
               <span className="font-semibold">Dates covered: </span>
               {filtered
-                .map(s => { try { return format(parseDate(s.date)!, "dd"); } catch { return ""; } })
+                .map(s => { try { return format(parseDate(s.date)!, yearly ? "dd MMM yyyy" : "dd"); } catch { return ""; } })
                 .filter(Boolean)
-                .join(", ")} {MONTHS[selectedMonth - 1]} {selectedYear}
+                .join(", ")} {!yearly && periodLabel}
             </div>
 
             {/* Signature */}

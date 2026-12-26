@@ -968,7 +968,7 @@ export default function CashSeal() {
         <div className="min-h-screen bg-slate-50 dark:bg-slate-900">
           {/* ── Page Header ── */}
           <div className="bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 px-4 sm:px-6 py-4">
-            <div className="max-w-7xl mx-auto flex items-center justify-between">
+            <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 flex-wrap">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-600 to-teal-400 flex items-center justify-center shadow-md flex-shrink-0">
                   <IndianRupee className="w-5 h-5 text-white" />
@@ -978,12 +978,20 @@ export default function CashSeal() {
                   <p className="text-xs text-slate-500 dark:text-slate-400">Track daily income & expenses</p>
                 </div>
               </div>
-              <Button onClick={() => navigate("/cash-seal/monthly")} variant="outline"
-                className="gap-1.5 border-teal-300 text-teal-700 hover:bg-teal-50 dark:border-teal-700 dark:text-teal-400 h-9"
-                data-testid="button-monthly-report">
-                <BarChart3 className="w-4 h-4" />
-                <span className="hidden sm:inline text-sm">Monthly Report</span>
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button onClick={() => navigate("/cash-seal/monthly")} variant="outline"
+                  className="gap-1.5 border-teal-300 text-teal-700 hover:bg-teal-50 dark:border-teal-700 dark:text-teal-400 h-9"
+                  data-testid="button-monthly-report">
+                  <BarChart3 className="w-4 h-4" />
+                  <span className="text-xs sm:text-sm">Monthly Report</span>
+                </Button>
+                <Button onClick={() => navigate("/cash-seal/yearly")} variant="outline"
+                  className="gap-1.5 border-teal-300 text-teal-700 hover:bg-teal-50 dark:border-teal-700 dark:text-teal-400 h-9"
+                  data-testid="button-yearly-report">
+                  <BarChart3 className="w-4 h-4" />
+                  <span className="text-xs sm:text-sm">Yearly Report</span>
+                </Button>
+              </div>
             </div>
           </div>
 
