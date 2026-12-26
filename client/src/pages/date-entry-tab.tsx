@@ -1,5 +1,6 @@
 import { DateEntryPrintProvider, useDateEntryPrint, openDateEntryPrintWindow, writeDateEntryPrint, type DateEntryPrintMode } from "@/components/date-entry-print";
 import { CiplaStatementPanel } from "./cipla-statement";
+import { CIPLA_STATEMENT_UPDATED_EVENT, getCiplaSpecialLunchYear, type CiplaSpecialLunchMonth } from "@/lib/cipla-statement";
 import { RateUpdateDialog } from "@/components/rate-update-dialog";
 import { PEC_DEFAULT_RATES, UBL_YEARLY_RATES } from "@/lib/client-summary-rates";
 import { DATE_ENTRY_RATE_DEFAULTS, DATE_ENTRY_RATE_FIELDS, type RateClient } from "@shared/date-entry-rates";
@@ -5529,11 +5530,22 @@ function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
   const printRef = useRef<HTMLDivElement>(null);
   const [viewMode, setViewMode] = useState<'monthly' | 'yearly'>('monthly');
   const [summaryYear, setSummaryYear] = useState(year);
+  const [specialLunchByMonth, setSpecialLunchByMonth] = useState<CiplaSpecialLunchMonth[]>([]);
   const rateQuery = useDateEntryRates("cipla", viewMode === 'yearly' ? summaryYear : year);
   const rateForMonth = (m: number) => rateQuery.data?.find(row => row.month === m)?.rates ?? DATE_ENTRY_RATE_DEFAULTS.cipla;
   const { label: billingLabelC } = getBillingRange(month, year);
   const monthLabel = billingLabelC;
   const yearLabel = String(summaryYear);
+  useEffect(() => {
+    const refresh = () => setSpecialLunchByMonth(getCiplaSpecialLunchYear(localStorage, summaryYear));
+    refresh();
+    window.addEventListener(CIPLA_STATEMENT_UPDATED_EVENT, refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener(CIPLA_STATEMENT_UPDATED_EVENT, refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [summaryYear]);
   const getCiplaBillingRowLabel = (m: number) => {
     const nm = m === 12 ? 1 : m + 1;
     const ny = m === 12 ? summaryYear + 1 : summaryYear;
@@ -5641,6 +5653,31 @@ function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
         const invoiceGrand = ciplaInvoiceTotals.reduce((total, row) => total + Number(row.invoiceTotal || 0), 0);
         const totRow = ws.addRow(['Grand Total', sumF(yrCipla,'breakfast')||'', sumF(yrCipla,'lunch')||'', sumF(yrCipla,'dinner')||'', mealGrand, invoiceGrand, mealGrand+invoiceGrand]);
         totRow.eachCell((c: any) => { c.font={bold:true}; c.fill=mkFill('FFE8F0FE'); c.border=thin; c.alignment={horizontal:'center'}; });
+
+        const statementWs = wb.addWorksheet("Unit 1 Special Lunch");
+        statementWs.addRow([`Cipla Unit 1 — Special Lunch Yearly Summary — ${yearLabel}`]).font = { bold: true, size: 12 };
+        statementWs.addRow(["Month", "Qty", "Weighted Rate (₹)", "Amount (₹)"]).eachCell((c: any) => {
+          c.font = wFont; c.fill = mkFill('FF4338CA'); c.border = thin; c.alignment = { horizontal: 'center' };
+        });
+        for (const summary of specialLunchByMonth) {
+          const row = statementWs.addRow([
+            MONTHS[summary.month - 1],
+            summary.qty || "",
+            summary.qty ? summary.rate : "",
+            summary.amount || "",
+          ]);
+          row.eachCell((c: any) => { c.border = thin; c.alignment = { horizontal: 'center' }; });
+        }
+        const statementQty = specialLunchByMonth.reduce((sum, row) => sum + row.qty, 0);
+        const statementAmount = specialLunchByMonth.reduce((sum, row) => sum + row.amount, 0);
+        const statementTotal = statementWs.addRow([
+          "Year Total",
+          statementQty,
+          statementQty ? statementAmount / statementQty : "",
+          statementAmount,
+        ]);
+        statementTotal.eachCell((c: any) => { c.font = { bold: true }; c.fill = mkFill('FFE8F0FE'); c.border = thin; });
+        statementWs.columns = [{ width: 20 }, { width: 14 }, { width: 20 }, { width: 18 }];
       }
       const buf = await wb.xlsx.writeBuffer();
       const blob = new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
@@ -5902,6 +5939,44 @@ function CiplaSummaryTab({ month, year }: { month: number; year: number }) {
                 </div>
               );
             })()}
+            <div className="border rounded-lg overflow-hidden mb-4 mt-3">
+              <div className="px-3 py-1.5 text-sm font-bold text-center text-white" style={{ background:'#1a3a5a' }}>
+                Cipla Unit 1 — Special Lunch Yearly Summary — {yearLabel}
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse" style={{ fontSize:10 }}>
+                  <thead>
+                    <tr>
+                      {["Month", "Qty", "Weighted Rate (₹)", "Amount (₹)"].map(label => (
+                        <th key={label} style={{ ...thI, background:'#1a3a5a', fontSize:10 }}>{label}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {specialLunchByMonth.map(row => (
+                      <tr key={row.month}>
+                        <td style={{ border:'1px solid #ddd', padding:'2px 5px', textAlign:'left', fontSize:10 }}>{MONTHS[row.month - 1]}</td>
+                        <td style={{ border:'1px solid #ddd', padding:'2px 5px', textAlign:'center', fontSize:10 }}>{row.qty || '—'}</td>
+                        <td style={{ border:'1px solid #ddd', padding:'2px 5px', textAlign:'right', fontSize:10 }}>{row.qty ? `₹${row.rate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</td>
+                        <td style={{ border:'1px solid #ddd', padding:'2px 5px', textAlign:'right', fontSize:10 }}>{row.amount ? `₹${row.amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</td>
+                      </tr>
+                    ))}
+                    {(() => {
+                      const qty = specialLunchByMonth.reduce((sum, row) => sum + row.qty, 0);
+                      const amount = specialLunchByMonth.reduce((sum, row) => sum + row.amount, 0);
+                      return (
+                        <tr>
+                          <td style={tdTot}>Year Total</td>
+                          <td style={tdTot}>{qty || '—'}</td>
+                          <td style={tdTot}>{qty ? `₹${(amount / qty).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</td>
+                          <td style={tdTot}>{amount ? `₹${amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</td>
+                        </tr>
+                      );
+                    })()}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         )}
       </div>
