@@ -2,14 +2,9 @@ import { useDateEntryPrint, openDateEntryPrintWindow, writeDateEntryPrint, type 
 import { Fragment, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Plus, Trash2, Printer, FileDown } from "lucide-react";
+import { CIPLA_STATEMENT_UPDATED_EVENT, type CiplaStatementRow } from "@/lib/cipla-statement";
 
-type StmtRow = {
-  id: string;
-  label: string;
-  custom?: boolean;
-  qty: Record<string, number>;
-  rate: Record<string, number>;
-};
+type StmtRow = CiplaStatementRow;
 
 const MEALS = [
   { key: "bf", label: "Breakfast" },
@@ -54,7 +49,10 @@ export function CiplaStatementPanel({ month, year }: { month: number; year: numb
 
   const persist = (next: StmtRow[]) => {
     setRows(next);
-    try { localStorage.setItem(storeKey, JSON.stringify(next)); } catch { /* ignore */ }
+    try {
+      localStorage.setItem(storeKey, JSON.stringify(next));
+      window.dispatchEvent(new Event(CIPLA_STATEMENT_UPDATED_EVENT));
+    } catch { /* ignore */ }
   };
 
   const setVal = (idx: number, kind: "qty" | "rate", meal: string, value: string) => {
