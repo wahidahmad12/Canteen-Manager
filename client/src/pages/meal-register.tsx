@@ -32,7 +32,7 @@ import {
 } from "@shared/meal-register";
 
 type Diner = { id: number; dinerCode: string; oldEmployeeId: string; name: string };
-type RegisterEntry = MealEntry & { id: number; date: string; payments?: PaymentTransaction[] };
+type RegisterEntry = MealEntry & { id: number; date: string; oldEmployeeId?: string | null; payments?: PaymentTransaction[] };
 type TpEntry = { id: number; date: string; mealCode: TpMealCode; qty: number; unitPrice: number; totalAmount: number; paymentMethod: PaymentMethod | null };
 type RegisterData = { entries: RegisterEntry[]; tpEntries: TpEntry[] };
 type SnackEntry = { id: number; date: string; dinerCode: string; dinerName: string; snackType: SnackType; amount: number; paymentMethod: PaymentMethod };
@@ -298,7 +298,7 @@ export default function MealRegisterPage() {
   const filteredEntries = useMemo(() => entries.filter((entry) => {
     const evaluated = evaluateEntry(entry);
     const isPending = evaluated.activeDue > 0 || evaluated.activeReturn > 0;
-    const matchesSearch = `${entry.dinerCode} ${entry.dinerName}`.toLowerCase().includes(search.trim().toLowerCase());
+    const matchesSearch = `${entry.dinerCode} ${entry.oldEmployeeId ?? ""} ${entry.dinerName}`.toLowerCase().includes(search.trim().toLowerCase());
     return matchesSearch && (filter === "all" || isPending);
   }), [entries, filter, search]);
   const addEntry = (mealType: MealType, cash: number) => {
@@ -579,7 +579,7 @@ export default function MealRegisterPage() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1050px] text-sm">
                 <thead><tr className="border-b bg-slate-100 text-left text-[11px] font-bold uppercase text-slate-700">
-                  <th className="p-2">#</th><th className="p-2">{tr("employeeId")}</th><th className="p-2">{tr("employeeName")}</th><th className="p-2">{tr("mealType")}</th>
+                  <th className="p-2">{tr("employeeId")}</th><th className="p-2">{tr("oldEmployeeId")}</th><th className="p-2">{tr("employeeName")}</th><th className="p-2">{tr("mealType")}</th>
                   <th className="p-2 text-right">BF ₹</th><th className="p-2 text-right">L. ₹</th><th className="p-2 text-right">Morn</th><th className="p-2 text-right">{tr("due")}</th>
                   <th className="p-2 text-right">{tr("returnStat")}</th><th className="p-2 text-right">{tr("lunch")}</th><th className="p-2 text-right">Net</th><th className="p-2">{tr("paymentMethod")}</th><th className="p-2">{tr("status")}</th><th className="no-print p-2">{tr("actions")}</th>
                 </tr></thead>
@@ -587,7 +587,7 @@ export default function MealRegisterPage() {
                   {filteredEntries.map((entry, index) => {
                     const ev = evaluateEntry(entry);
                     return <tr key={entry.id} className={`border-b border-slate-200 text-xs last:border-0 ${ev.statusType === "due" ? "bg-amber-50" : ev.statusType === "return" ? "bg-rose-50" : index % 2 ? "bg-slate-50" : "bg-white"}`}>
-                      <td className="p-2">{index + 1}</td><td className="p-2 font-semibold">{entry.dinerCode}</td><td className="p-2">{entry.dinerName || "—"}</td><td className="p-2">{entry.mealType}</td>
+                      <td className="p-2 font-semibold">{entry.dinerCode}</td><td className="p-2">{entry.oldEmployeeId || "—"}</td><td className="p-2">{entry.dinerName || "—"}</td><td className="p-2">{entry.mealType}</td>
                       <td className="p-2 text-right">{formatMoney(ev.bfPaidAmt)}</td><td className="p-2 text-right">{formatMoney(ev.lunchPaidAmt)}</td>
                       <td className="p-2 text-right">{formatMoney(entry.morningCash)}</td>
                       <td className="p-2 text-right">{entry.originalDue ? <span className={entry.dueSettled ? "line-through text-muted-foreground" : "font-bold text-amber-700"}>{formatMoney(entry.originalDue)}</span> : "—"}</td>

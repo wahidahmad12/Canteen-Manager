@@ -5,6 +5,40 @@ import type { Pool } from "mysql2/promise";
 import { registerMealRegisterRoutes } from "./meal-register-routes";
 import { canteenEmployeeHeaders, parseCanteenEmployeeRows } from "../shared/canteen-employee-spreadsheet";
 
+test("register entries include the scoped old employee ID, including inactive and missing diners", async () => {
+  const query = async (sql: string, values: unknown[] = []): Promise<any> => {
+    if (sql.includes("SELECT id FROM client_names")) return [[{ id: 1 }]];
+    if (sql.includes("FROM meal_register_entries e") && sql.includes("LEFT JOIN meal_diners")) {
+      assert.match(sql, /d\.old_employee_id AS oldEmployeeId/);
+      assert.match(sql, /d\.client_name = e\.client_name AND d\.diner_code = e\.diner_code/);
+      assert.doesNotMatch(sql, /is_active/);
+      assert.deepEqual(values, ["Client", "2026-12-24"]);
+      const base = { date: "2026-12-24", dinerName: "Employee", mealType: "Both", morningCash: 25, lunchCash: 0, originalDue: 0, originalReturn: 0, dueSettled: 0, returnSettled: 0, paymentMethod: "cash", initialPaymentAmount: 25 };
+      return [[{ ...base, id: 1, dinerCode: "123", oldEmployeeId: "0456" }, { ...base, id: 2, dinerCode: "999", oldEmployeeId: null }]];
+    }
+    if (sql.includes("FROM meal_register_tp_entries") || sql.includes("FROM meal_register_payment_transactions")) return [[]];
+    throw new Error(`Unexpected SQL: ${sql}`);
+  };
+  const connection = { query, async beginTransaction() {}, async commit() {}, async rollback() {}, release() {} };
+  const pool = { query, async getConnection() { return connection; } } as unknown as Pool;
+  const allow: RequestHandler = (_req, _res, next) => next();
+  const app = express();
+  app.use((req, _res, next) => { req.session = { role: "admin", userId: 7 } as typeof req.session; next(); });
+  registerMealRegisterRoutes(app, pool, () => allow, allow);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Server did not start");
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/meal-register?clientName=Client&date=2026-12-24`);
+    assert.equal(response.status, 200);
+    const data = await response.json() as { entries: Array<{ dinerCode: string; oldEmployeeId: string | null }> };
+    assert.deepEqual(data.entries.map(({ dinerCode, oldEmployeeId }) => [dinerCode, oldEmployeeId]), [["123", "0456"], ["999", null]]);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
 test("snacks are independent of meals, scoped, unique by type, and included in payment reports", async () => {
   const snacks: Array<{ id: number; clientName: string; date: string; dinerCode: string; dinerName: string; snackType: string; amount: number; paymentMethod: string }> = [];
   const query = async (sql: string, values: any[] = []): Promise<any> => {
