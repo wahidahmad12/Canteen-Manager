@@ -17,7 +17,7 @@ import qrImg from "@assets/image_1786018663605.png";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from "recharts";
 import { CONTRACTOR_MEALS, contractorInvoiceFileName, contractorInvoiceItems, contractorMealRate, type ContractorMealType, type ContractorMealKey } from "@shared/contractor-meals";
-import { contractorSummaryData, contractorSummaryHtml } from "@/lib/contractor-summary-report";
+import { contractorSummaryData, contractorSummaryHtml, contractorSummaryPages } from "@/lib/contractor-summary-report";
 import { ToastAction } from "@/components/ui/toast";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -701,26 +701,53 @@ ${forPrint ? "<script>window.onload = function(){ window.print(); };</scr" + "ip
     if (sharingSummary || !reportRows.length || reportFetching) return;
     setSharingSummary(true);
     try {
-      const fileName = `Contractor_Bill_Summary_${reportMonth}_${reportYear}.jpg`;
-      const { file, blob } = await renderInvoiceJpeg(contractorSummaryHtml(reportTitle, reportRows, false), fileName);
-      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+      const pages = contractorSummaryPages(reportTitle, reportRows);
+      const rendered: { file: File; blob: Blob }[] = [];
+      for (const [index, html] of pages.entries()) {
+        const fileName = `Contractor_Bill_Summary_${reportMonth}_${reportYear}${pages.length > 1 ? `_Part${index + 1}` : ""}.jpg`;
+        const iframe = document.createElement("iframe");
+        iframe.style.cssText = "position:fixed;left:-10000px;top:0;width:820px;height:1200px;border:0;";
+        document.body.appendChild(iframe);
         try {
-          await navigator.share({ files: [file], title: reportTitle });
+          const doc = iframe.contentDocument;
+          if (!doc) throw new Error("Could not open report preview.");
+          doc.open(); doc.write(html); doc.close();
+          await doc.fonts.ready;
+          const report = doc.getElementById("summary-report");
+          if (!report) throw new Error("Could not find report preview.");
+          const height = Math.ceil(report.getBoundingClientRect().height);
+          if (!height || height > 4000) throw new Error(`Page ${index + 1} is too tall to share as an image. Export Excel or print the report instead.`);
+          iframe.style.height = `${height}px`;
+          const { toJpeg } = await import("html-to-image");
+          const dataUrl = await toJpeg(report, { quality: 0.97, pixelRatio: 2, backgroundColor: "#ffffff", width: 820, height });
+          const blob = await (await fetch(dataUrl)).blob();
+          if (!blob.size) throw new Error(`Could not create image for page ${index + 1}.`);
+          rendered.push({ file: new File([blob], fileName, { type: "image/jpeg" }), blob });
+        } finally {
+          iframe.remove();
+        }
+      }
+      const files = rendered.map(item => item.file);
+      if (navigator.share && navigator.canShare?.({ files })) {
+        try {
+          await navigator.share({ files, title: reportTitle });
           return;
         } catch (error) {
           if (error instanceof Error && error.name === "AbortError") return;
           throw error;
         }
       }
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = fileName;
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      for (const { file, blob } of rendered) {
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = file.name;
+        anchor.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      }
       toast({
-        title: "Summary report JPEG downloaded",
-        description: "WhatsApp par downloaded image attach karke bhejiye.",
+        title: `${files.length} summary report image${files.length === 1 ? "" : "s"} ready`,
+        description: "Browser mein sabhi downloads allow aur check kijiye, phir WhatsApp par sabhi images attach karke bhejiye.",
         action: <ToastAction altText="Open WhatsApp" asChild><a href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer">Open WhatsApp</a></ToastAction>,
       });
     } catch (error) {
@@ -1282,6 +1309,7 @@ ${tbl(`Contractor-wise (${dashPeriodLabel})`, dashContractors.map((c) => ({ labe
               <Button variant="outline" className="text-green-600 border-green-600" onClick={shareSummaryReport} disabled={reportFetching || !reportRows.length || sharingSummary} data-testid="button-whatsapp-summary-report">
                 <MessageCircle className="h-4 w-4 mr-1" /> {sharingSummary ? "Ban raha hai..." : "WhatsApp (JPEG)"}
               </Button>
+              <span className="text-xs text-muted-foreground">Long reports are shared as multiple images; attach all pages.</span>
             </CardContent>
           </Card>
           <Card>
