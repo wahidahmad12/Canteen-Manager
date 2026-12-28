@@ -63,7 +63,7 @@ export function calculateChallan(
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
-export function challanPrintHtml(data: ChallanEstimate, client: string, period: string, due: string, payment: string, interestRate: number, damagesRate: number, subscribers: number, excludedCount: number): string {
+export function challanPrintHtml(data: ChallanEstimate, client: string, period: string, due: string, payment: string, interestRate: number | null, damagesRate: number | null, subscribers: number, excludedCount: number): string {
   const rows = data.rows.map((row, i) => {
     const values = CHALLAN_ACCOUNTS.map(account => row.amounts[account] === undefined ? "NA" : String(row.amounts[account]));
     const total = Object.values(row.amounts).reduce((sum, value) => sum + value, 0);
@@ -71,13 +71,13 @@ export function challanPrintHtml(data: ChallanEstimate, client: string, period: 
   }).join("");
   return `<!doctype html><html><head><title>EPFO Challan Estimate</title><style>
     @page{size:A4 landscape;margin:12mm}body{font:12px Arial,sans-serif;color:#111}h1{text-align:center;font-size:18px}p{margin:8px 0}
-    table{width:100%;border-collapse:collapse;margin:18px 0}th,td{border-bottom:1px solid #999;padding:7px;text-align:left}th{border-top:1px solid #333}.number{text-align:right}tfoot{font-weight:bold}.notice{font-weight:bold}
+    table{width:100%;border-collapse:collapse;margin:18px 0}th,td{border:1px solid #999;padding:7px;text-align:left}.number{text-align:right}tfoot{font-weight:bold}.notice{font-weight:bold}
     </style></head><body><h1>EPFO CONTRIBUTION CHALLAN ESTIMATE</h1>
     <p>Client: ${escapeHtml(client)} &nbsp; | &nbsp; Wage month: ${escapeHtml(period)} &nbsp; | &nbsp; Active employees with UAN and saved salary: ${subscribers} &nbsp; | &nbsp; Active UAN employees without saved salary excluded: ${excludedCount}</p>
-    <p>Due date: ${escapeHtml(due)} &nbsp; | &nbsp; Payment date: ${escapeHtml(payment)} &nbsp; | &nbsp; Delay: ${data.delayDays} days (${data.delayMonths} estimated 30-day periods)</p>
+    <p>Due date: ${escapeHtml(due)} &nbsp; | &nbsp; Payment / planned payment date: ${escapeHtml(payment)} &nbsp; | &nbsp; Delay: ${data.delayDays} days (${data.delayMonths} estimated 30-day periods)</p>
     <table><thead><tr><th>SL.</th><th>PARTICULARS</th>${CHALLAN_ACCOUNTS.map(a => `<th class="number">A/C.${a} (Rs.)</th>`).join("")}<th class="number">TOTAL</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td colspan="7">Grand Total</td><td class="number">${data.grandTotal}</td></tr></tfoot></table>
-    <p>7Q estimate: ${interestRate}% per year, daily / 365. 14B estimate: ${damagesRate}% per 30-day period or part thereof. Individual amounts may have been manually overridden.</p>
+    <p>7Q estimate: ${interestRate === null ? "rate not entered (no delay)" : `${interestRate}% per year, daily / 365`}. 14B estimate: ${damagesRate === null ? "rate not entered (no delay)" : `${damagesRate}% per 30-day period or part thereof`}. Individual amounts may have been manually overridden.</p>
     <p>Account 02 and 21 defaults are 0.5% of EPF and EDLI wages respectively, without minimum or prior-payment adjustment; amounts may be overridden.</p>
     <p>Uses full monthly wages, not arrear differences; inactive employees and employees without UAN are excluded.</p>
-    <p class="notice">Estimate only; not an EPFO challan or payment confirmation. Verify all amounts, dates, rates and adjustments against the EPFO portal.</p></body></html>`;
+    <p class="notice">Estimate only; not an EPFO challan or payment confirmation. Charges for unpaid arrears may change with the payment date. Verify all amounts, dates, rates and adjustments against the EPFO portal.</p></body></html>`;
 }

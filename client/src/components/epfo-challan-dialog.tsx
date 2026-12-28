@@ -21,15 +21,18 @@ export function EpfoChallanDialog({ rows, excludedCount, client, period, onClose
 
   let estimate: ReturnType<typeof calculateChallan> | undefined;
   let error = "";
-  if (!due || !payment || interestRate.trim() === "" || damagesRate.trim() === "") {
-    error = "Enter the due date, payment date and applicable 7Q and 14B rates to calculate.";
+  const isLate = due !== "" && payment !== "" && payment > due;
+  const parsedInterestRate = interestRate.trim() === "" ? null : Number(interestRate);
+  const parsedDamagesRate = damagesRate.trim() === "" ? null : Number(damagesRate);
+  if (!due || !payment || (isLate && (parsedInterestRate === null || parsedDamagesRate === null))) {
+    error = "Enter the due and payment (or planned payment) dates. For late payments, also enter the applicable 7Q and 14B rates.";
   } else {
     const overrides: Record<string, number> = {};
     for (const [key, value] of Object.entries(amountInputs)) {
       if (value !== "") overrides[key] = Number(value);
     }
     try {
-      estimate = calculateChallan(rows, due, payment, Number(interestRate), Number(damagesRate), overrides);
+      estimate = calculateChallan(rows, due, payment, parsedInterestRate ?? 0, parsedDamagesRate ?? 0, overrides);
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause;
       error = cause.message;
@@ -47,7 +50,7 @@ export function EpfoChallanDialog({ rows, excludedCount, client, period, onClose
       return;
     }
     printWindow.document.open();
-    printWindow.document.write(challanPrintHtml(estimate, client, period, due, payment, Number(interestRate), Number(damagesRate), rows.length, excludedCount));
+    printWindow.document.write(challanPrintHtml(estimate, client, period, due, payment, parsedInterestRate, parsedDamagesRate, rows.length, excludedCount));
     printWindow.document.close();
     printWindow.focus();
     printWindow.print();
@@ -61,11 +64,11 @@ export function EpfoChallanDialog({ rows, excludedCount, client, period, onClose
       </DialogHeader>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div><Label htmlFor="challan-due">Due date</Label><Input id="challan-due" type="date" value={due} onChange={e => setDue(e.target.value)} /></div>
-        <div><Label htmlFor="challan-payment">Payment date</Label><Input id="challan-payment" type="date" value={payment} onChange={e => setPayment(e.target.value)} /></div>
+        <div><Label htmlFor="challan-payment">Payment / planned payment date</Label><Input id="challan-payment" type="date" value={payment} onChange={e => setPayment(e.target.value)} /></div>
         <div><Label htmlFor="challan-interest">7Q rate (% per year)</Label><Input id="challan-interest" type="number" min="0" max="100" step="any" value={interestRate} onChange={e => setInterestRate(e.target.value)} /></div>
         <div><Label htmlFor="challan-damages">14B rate (% per 30 days)</Label><Input id="challan-damages" type="number" min="0" max="100" step="any" value={damagesRate} onChange={e => setDamagesRate(e.target.value)} /></div>
       </div>
-      <p className="text-xs text-muted-foreground">7Q uses days / 365; 14B uses 30-day periods or part thereof. Choose applicable rates and dates; EPFO calculations can differ. A/C 02 and 21 default to 0.5% of EPF and EDLI wages, without minimum or prior-payment adjustment. Clear an amount to restore its calculation.</p>
+      <p className="text-xs text-muted-foreground">For unpaid arrears, enter the planned payment date; charges are estimates and can change. Zero delay produces zero 7Q and 14B unless manually changed; payment status alone does not determine charges. For late payments, enter applicable rates: 7Q uses days / 365; 14B uses 30-day periods or part thereof. EPFO calculations can differ. A/C 02 and 21 default to 0.5% of EPF and EDLI wages, without minimum or prior-payment adjustment. Clear an amount to restore its calculation.</p>
       <p className="text-xs text-muted-foreground">Uses full monthly wages, not arrear differences. Only active employees with UAN and saved salary are included: {rows.length} included; {excludedCount} active employees with UAN but without saved salary excluded. Grey values are calculated; type in a cell to override it.</p>
       {error && <p role="status" className="text-sm text-amber-800">{error}</p>}
       {estimate && <div className="overflow-x-auto">
