@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import * as XLSX from "xlsx";
-import { contractorSummaryData, contractorSummaryHtml, contractorSummaryPages } from "./contractor-summary-report";
+import { contractorSummaryData, contractorSummaryHtml, contractorSummaryImageHtml } from "./contractor-summary-report";
 
 test("omits the special column from print, image and Excel if every quantity is zero", () => {
   const rows = [{ contractorName: "A", special: 0, total: 25.5, billNo: "B1" }, { contractorName: "B", special: 0, total: 15, billNo: "B2" }];
@@ -42,21 +42,16 @@ test("Excel workbook preserves report columns, values and totals for both cases"
   }
 });
 
-test("long WhatsApp reports keep every row across numbered pages and show the grand total once", () => {
+test("one WhatsApp image keeps every row and the grand total", () => {
   const rows = Array.from({ length: 25 }, (_, i) => ({ contractorName: `Contractor-${String(i + 1).padStart(2, "0")}`, special: i === 24 ? 3 : 0, total: i + 1, billNo: `B${i + 1}` }));
-  const pages = contractorSummaryPages("Summary", rows);
-  assert.equal(pages.length, 3);
-  for (const [index, page] of pages.entries()) {
-    assert.match(page, new RegExp(`Page ${index + 1} of 3`));
-    assert.match(page, /Special Lunch &amp; Dinner Qty/);
-    assert.equal(page.includes("<tfoot>"), index === 2);
-    assert.equal(page.includes("window.print()"), false);
-  }
-  for (const row of rows) assert.equal(pages.filter(page => page.includes(row.contractorName)).length, 1);
-  assert.match(pages[2], />325<\/td>/);
-  assert.match(pages[2], />3<\/td>/);
-  assert.equal(contractorSummaryPages("Summary", []).length, 0);
-  assert.equal(contractorSummaryPages("Summary", rows.slice(0, 12)).length, 1);
-  assert.equal(contractorSummaryPages("Summary", rows.slice(0, 13)).length, 2);
-  assert.doesNotMatch(contractorSummaryPages("Summary", rows.slice(0, 12))[0], /Page 1 of 1/);
+  const html = contractorSummaryImageHtml("Summary", rows);
+  assert.equal((html.match(/<table>/g) ?? []).length, 2);
+  assert.equal((html.match(/Special Lunch &amp; Dinner Qty<\/th>/g) ?? []).length, 2);
+  for (const row of rows) assert.equal(html.split(row.contractorName).length - 1, 1);
+  assert.match(html, /Grand Total: 325/);
+  assert.match(html, /Qty: 3/);
+  assert.doesNotMatch(html, /Page \d|window\.print/);
+  const short = contractorSummaryImageHtml("Summary", rows.slice(0, 1));
+  assert.equal((short.match(/<table>/g) ?? []).length, 1);
+  assert.doesNotMatch(short, /Special Lunch/);
 });
