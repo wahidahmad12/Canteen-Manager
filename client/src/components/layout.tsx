@@ -17,6 +17,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const logoutMutation = useLogout();
   const { tr, lang, setLang } = useLang();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const [sidebarFocused, setSidebarFocused] = useState(false);
+  const desktopMenuRef = useRef<HTMLButtonElement>(null);
+  const mobileMenuRef = useRef<HTMLButtonElement>(null);
   const [labourOpen, setLabourOpen] = useState(() => labourWorksPaths.some(p => location.startsWith(p)));
   const [langMenuOpen, setLangMenuOpen] = useState(false);
 
@@ -128,7 +132,17 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   const isLabourActive = labourWorksPaths.some(p => location.startsWith(p));
 
-  const closeSidebar = () => setSidebarOpen(false);
+  const sidebarVisible = sidebarOpen || sidebarHovered || sidebarFocused;
+  const closeSidebar = () => {
+    setSidebarOpen(false);
+    setSidebarHovered(false);
+    setSidebarFocused(false);
+  };
+  const closeSidebarAndFocusMenu = () => {
+    const menuButton = window.matchMedia('(min-width: 768px)').matches ? desktopMenuRef.current : mobileMenuRef.current;
+    menuButton?.focus();
+    closeSidebar();
+  };
 
   useEffect(() => {
     if (sidebarOpen) {
@@ -138,6 +152,19 @@ export function Layout({ children }: { children: React.ReactNode }) {
     }
     return () => { document.body.style.overflow = ''; };
   }, [sidebarOpen]);
+
+  useEffect(() => {
+    if (!sidebarVisible) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && document.getElementById('main-sidebar')?.contains(active)) closeSidebarAndFocusMenu();
+        else closeSidebar();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [sidebarVisible]);
 
   const renderNavLink = (item: { href: string; label: string; icon: any }, indent = false) => {
     const isActive = location === item.href;
@@ -166,16 +193,33 @@ export function Layout({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen bg-muted/20 flex flex-col md:flex-row">
       {sidebarOpen && (
         <div
-          className="fixed inset-0 bg-black/40 z-30 md:hidden"
+          className="fixed inset-0 bg-black/40 z-30 print:hidden"
           onClick={closeSidebar}
           data-testid="sidebar-overlay"
         />
       )}
 
+      <button
+        ref={desktopMenuRef}
+        type="button"
+        className="hidden md:flex fixed left-2 top-2 z-20 h-10 w-10 items-center justify-center rounded-lg bg-slate-900 text-white shadow-md hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary print:hidden"
+        aria-label={tr('openNavigation')}
+        aria-controls="main-sidebar"
+        aria-expanded={sidebarVisible}
+        onClick={() => setSidebarOpen(true)}
+        data-testid="button-menu-toggle-desktop"
+      >
+        <Menu className="h-5 w-5" />
+      </button>
+
       <header className="md:hidden flex items-center justify-between px-4 py-2.5 bg-gradient-to-r from-slate-900 to-teal-900 sticky top-0 z-20 shadow-md">
         <div className="flex items-center gap-2.5">
           <button
+            ref={mobileMenuRef}
             onClick={() => setSidebarOpen(true)}
+            aria-label={tr('openNavigation')}
+            aria-controls="main-sidebar"
+            aria-expanded={sidebarVisible}
             className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors"
             data-testid="button-menu-toggle"
           >
@@ -205,11 +249,22 @@ export function Layout({ children }: { children: React.ReactNode }) {
         )}
       </header>
 
-      <aside className={`
+      <div
+        className={`fixed inset-y-0 left-0 z-40 print:hidden ${sidebarVisible ? 'w-64' : 'hidden w-2 md:block'}`}
+        onMouseEnter={() => setSidebarHovered(true)}
+        onMouseLeave={() => setSidebarHovered(false)}
+      >
+      <aside
+        id="main-sidebar"
+        aria-hidden={!sidebarVisible}
+        onFocus={(event) => setSidebarFocused(event.target.matches(':focus-visible'))}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setSidebarFocused(false);
+        }}
+        className={`
         fixed inset-y-0 left-0 w-64 bg-card border-r border-border z-40 flex flex-col
         transform transition-transform duration-200 ease-in-out
-        ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}
-        md:translate-x-0 md:static md:h-screen md:sticky md:top-0 md:z-20
+        ${sidebarVisible ? 'translate-x-0' : 'invisible -translate-x-full'}
       `}>
         <div className="p-6 border-b border-border flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -222,8 +277,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <Button
             variant="ghost"
             size="icon"
-            className="md:hidden h-8 w-8"
-            onClick={closeSidebar}
+            className="h-8 w-8"
+            onClick={closeSidebarAndFocusMenu}
+            aria-label={tr('closeNavigation')}
             data-testid="button-close-sidebar"
           >
             <X className="w-4 h-4" />
@@ -307,8 +363,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
         )}
       </aside>
+      </div>
 
-      <main className="flex-1 p-3 sm:p-4 md:p-8 overflow-x-hidden pb-20 md:pb-8">
+      <main className="flex-1 p-3 sm:p-4 md:p-8 md:pl-16 overflow-x-hidden pb-20 md:pb-8">
         {showInstallBanner && (
           <div className="max-w-6xl mx-auto mb-4">
             <div className="bg-gradient-to-r from-blue-600 to-indigo-600 rounded-xl p-4 shadow-lg text-white relative" data-testid="banner-install-app">

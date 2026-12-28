@@ -425,12 +425,14 @@ export function registerMealRegisterRoutes(
       connection = await pool.getConnection();
       await connection.beginTransaction();
       const [entries]: any = await connection.query(
-        `SELECT id, DATE_FORMAT(entry_date, '%Y-%m-%d') AS date, diner_code AS dinerCode,
-          diner_name AS dinerName, meal_type AS mealType, morning_cash AS morningCash,
-          lunch_cash AS lunchCash, original_due AS originalDue, original_return AS originalReturn,
-          due_settled AS dueSettled, return_settled AS returnSettled,
-          payment_method AS paymentMethod, initial_payment_amount AS initialPaymentAmount
-         FROM meal_register_entries WHERE client_name = ? AND entry_date = ? ORDER BY id DESC`,
+        `SELECT e.id, DATE_FORMAT(e.entry_date, '%Y-%m-%d') AS date, e.diner_code AS dinerCode,
+          d.old_employee_id AS oldEmployeeId, e.diner_name AS dinerName, e.meal_type AS mealType, e.morning_cash AS morningCash,
+          e.lunch_cash AS lunchCash, e.original_due AS originalDue, e.original_return AS originalReturn,
+          e.due_settled AS dueSettled, e.return_settled AS returnSettled,
+          e.payment_method AS paymentMethod, e.initial_payment_amount AS initialPaymentAmount
+         FROM meal_register_entries e
+         LEFT JOIN meal_diners d ON d.client_name = e.client_name AND d.diner_code = e.diner_code
+         WHERE e.client_name = ? AND e.entry_date = ? ORDER BY e.id DESC`,
         [clientName, parsedDate.data],
       );
       const [tpEntries]: any = await connection.query(
