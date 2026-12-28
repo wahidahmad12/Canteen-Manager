@@ -501,8 +501,8 @@ export default function MealRegisterPage() {
           </Card>)}
         </section>}
 
-        <div className="grid items-start gap-4 xl:grid-cols-12">
-          <section className="space-y-4 xl:col-span-7">
+        <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-12">
+          <section className="min-w-0 space-y-4 xl:col-span-7">
         <Card className="no-print overflow-hidden border-2 border-blue-200 shadow-sm">
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-blue-100 bg-blue-50 p-3">
             <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900"><span className="rounded-md bg-blue-600 px-2 py-0.5 text-[11px] text-white">PERMANENT</span><BookOpenCheck className="h-4 w-4 text-blue-700" />{tr("quickEntry")}</CardTitle>
@@ -511,11 +511,11 @@ export default function MealRegisterPage() {
             </Link>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto]">
-              <div className="space-y-1"><Label htmlFor="quick-diner-code">{tr("employeeId")}</Label><Input ref={dinerCodeRef} id="quick-diner-code" inputMode="numeric" list="meal-diner-options" value={dinerCode} onChange={(event) => onCodeChange(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); if (!selectedClient || entryMutation.isPending || snackMutation.isPending) return; if (showRegular) addEntry("Both", 25); else snackMutation.mutate(currentTime.period === "night" ? "night" : "evening"); } }} placeholder={tr("dinerCodePlaceholder")} autoComplete="off" className="uppercase" /><datalist id="meal-diner-options">{diners.map (diner => <option key={diner.id} value={diner.dinerCode}>{diner.name}</option>)}</datalist>{matchedEmployee && <p className="text-xs">{matchedEmployee.name} · {tr("employeeId")}: {matchedEmployee.dinerCode}</p>}{matchedEmployee && showNight && eveningDiners.has(matchedEmployee.dinerCode) && <p role="status" className="font-bold text-red-700">{tr("bothSnacksWarning")}</p>}{employeeMatches.length > 1 && <div className="space-y-1"><p className="text-xs text-amber-700">{tr("selectEmployeeMatch")}</p>{employeeMatches.map((employee) => <Button key={employee.id} type="button" size="sm" variant={employee.id === matchedEmployee?.id ? "default" : "outline"} onClick={() => setSelectedEmployeeId(employee.id)}>{employee.dinerCode} · {employee.name} {employee.oldEmployeeId && `(${employee.oldEmployeeId})`}</Button>)}</div>}</div>
-              <div className="space-y-1"><Label htmlFor="quick-diner-name">{tr("employeeName")}</Label><Input id="quick-diner-name" value={employeeNameSearch} onChange={(event) => onEmployeeNameSearchChange(event.target.value)} placeholder={tr("searchDiners")} autoComplete="off" className="md:text-base" /></div>
-              {showRegular && <div className="flex items-end gap-2">
-                <div className="min-w-0 flex-1 space-y-1"><Label htmlFor="custom-meal">{tr("mealType")}</Label><select id="custom-meal" value={customMeal} onChange={(event) => setCustomMeal(event.target.value as MealType)} className="h-10 w-full rounded-md border bg-background px-3 text-sm">{MEAL_TYPES.map((type) => <option key={type} value={type}>{type === "BF" ? `${tr("breakfast")} ₹5` : type === "Lunch" ? `${tr("lunch")} ₹20` : `${tr("bothMeals")} ₹25`}</option>)}</select></div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="min-w-0 space-y-1"><Label htmlFor="quick-diner-code">{tr("employeeId")}</Label><Input ref={dinerCodeRef} id="quick-diner-code" inputMode="numeric" list="meal-diner-options" value={dinerCode} onChange={(event) => onCodeChange(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); if (!selectedClient || entryMutation.isPending || snackMutation.isPending) return; if (showRegular) addEntry("Both", 25); else snackMutation.mutate(currentTime.period === "night" ? "night" : "evening"); } }} placeholder={tr("dinerCodePlaceholder")} autoComplete="off" className="uppercase" /><datalist id="meal-diner-options">{diners.map (diner => <option key={diner.id} value={diner.dinerCode}>{diner.name}</option>)}</datalist>{matchedEmployee && <p className="text-xs">{matchedEmployee.name} · {tr("employeeId")}: {matchedEmployee.dinerCode}</p>}{matchedEmployee && showNight && eveningDiners.has(matchedEmployee.dinerCode) && <p role="status" className="font-bold text-red-700">{tr("bothSnacksWarning")}</p>}{employeeMatches.length > 1 && <div className="space-y-1"><p className="text-xs text-amber-700">{tr("selectEmployeeMatch")}</p>{employeeMatches.map((employee) => <Button key={employee.id} type="button" size="sm" variant={employee.id === matchedEmployee?.id ? "default" : "outline"} onClick={() => setSelectedEmployeeId(employee.id)}>{employee.dinerCode} · {employee.name} {employee.oldEmployeeId && `(${employee.oldEmployeeId})`}</Button>)}</div>}</div>
+              <div className="min-w-0 space-y-1"><Label htmlFor="quick-diner-name">{tr("employeeName")}</Label><Input id="quick-diner-name" value={employeeNameSearch} onChange={(event) => onEmployeeNameSearchChange(event.target.value)} placeholder={tr("searchDiners")} autoComplete="off" className="md:text-base" /></div>
+              {showRegular && <div className="flex min-w-0 flex-wrap items-end gap-2 sm:col-span-2">
+                <div className="min-w-[10rem] flex-1 space-y-1"><Label htmlFor="custom-meal">{tr("mealType")}</Label><select id="custom-meal" value={customMeal} onChange={(event) => setCustomMeal(event.target.value as MealType)} className="h-10 w-full rounded-md border bg-background px-3 text-sm">{MEAL_TYPES.map((type) => <option key={type} value={type}>{type === "BF" ? `${tr("breakfast")} ₹5` : type === "Lunch" ? `${tr("lunch")} ₹20` : `${tr("bothMeals")} ₹25`}</option>)}</select></div>
                 <div className="w-24 space-y-1"><Label htmlFor="custom-cash">{tr("paymentAmount")}</Label><Input id="custom-cash" inputMode="decimal" type="number" min="0" max="100000" value={customCash} onChange={(event) => setCustomCash(event.target.value)} /></div>
                 <Button disabled={!selectedClient || entryMutation.isPending || customCash === ""} onClick={() => addEntry(customMeal, Number(customCash))}>{tr("addEntry")}</Button>
               </div>}
@@ -523,7 +523,7 @@ export default function MealRegisterPage() {
             <PaymentButtons value={paymentMethod} onChange={setPaymentMethod} />
             {showRegular && <div className="space-y-1.5">
               <p className="text-[11px] font-bold uppercase text-slate-600">2. {tr("oneTapEntry")}</p>
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-1.5">
                 {([
                   ["BF", 5, "☕", tr("breakfastPaid"), tr("morningClear"), "border-emerald-500 bg-emerald-50 text-emerald-950 hover:bg-emerald-100"],
                   ["Both", 25, "🍱", tr("comboPaid"), tr("comboDetail"), "border-blue-500 bg-blue-50 text-blue-950 hover:bg-blue-100"],
@@ -538,7 +538,7 @@ export default function MealRegisterPage() {
                   </Button>
                 ))}
               </div>
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-1.5">
                 {[50, 100, 200, 500].map((cash) => (
                   <Button key={cash} type="button" disabled={!selectedClient || entryMutation.isPending || paymentMethod === "online"} variant="outline" className="h-auto min-h-11 justify-between gap-1 rounded-xl border-rose-400 bg-rose-50 px-2.5 py-1.5 text-rose-950 hover:bg-rose-100" onClick={() => addEntry("Both", cash)}>
                     <span className="text-xs font-extrabold">💵 {tr("note")} ₹{cash}</span>
@@ -609,7 +609,7 @@ export default function MealRegisterPage() {
           </CardContent>
         </Card>
           </section>
-          <section className="space-y-4 xl:col-span-5">
+          <section className="min-w-0 space-y-4 xl:col-span-5">
         <Card className="no-print overflow-hidden border-2 border-purple-300 shadow-sm">
           <CardHeader className="flex flex-col gap-2 border-b border-purple-200 bg-purple-50 p-3 sm:flex-row sm:items-center sm:justify-between">
             <div><CardTitle className="text-sm font-extrabold text-purple-950">{tr("thirdParty")}</CardTitle><p className="text-xs text-purple-800">{weekdayName}: BF ₹20 · {tr("lunchMenu")}</p></div>
