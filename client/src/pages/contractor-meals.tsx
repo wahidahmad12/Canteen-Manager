@@ -17,6 +17,8 @@ import qrImg from "@assets/image_1786018663605.png";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from "recharts";
 import { CONTRACTOR_MEALS, contractorInvoiceFileName, contractorInvoiceItems, contractorMealRate, type ContractorMealType, type ContractorMealKey } from "@shared/contractor-meals";
+import { contractorSummaryData, contractorSummaryHtml } from "@/lib/contractor-summary-report";
+import { ToastAction } from "@/components/ui/toast";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -212,16 +214,7 @@ export default function ContractorMealsPage() {
       toast({ title: "Popup blocked", description: "Allow popups in your browser to print the report.", variant: "destructive" });
       return;
     }
-    const rows = reportRows.map((row) =>
-      `<tr><td>${escapeHtml(row.contractorName)}</td><td class="amount">${row.special || ""}</td><td class="amount">${formatReportAmount(row.total)}</td><td>${escapeHtml(row.billNo)}</td></tr>`,
-    ).join("");
-    win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(reportTitle)}</title><style>
-      body{font-family:Arial,sans-serif;margin:12mm;color:#111}h2{text-align:center;background:#ff0;border:1px solid #111;padding:10px;margin:0}
-      table{border-collapse:collapse;width:100%}th,td{border:1px solid #111;padding:8px 10px;text-align:left}
-      th{background:#b6d7a8}td.amount{text-align:right}tbody tr:nth-child(even){background:#d9ead3}
-      tfoot{font-weight:bold;background:#d9ead3}.total-label{text-align:right}
-      @media print{@page{size:A4 portrait;margin:10mm}}
-    </style></head><body><h2>${escapeHtml(reportTitle)}</h2><table><thead><tr><th>Contractor</th><th>Special Lunch &amp; Dinner Qty</th><th class="amount">Total</th><th>Bill No</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td class="total-label">Total</td><td class="amount">${reportRows.reduce((sum, row) => sum + row.special, 0)}</td><td class="amount">${formatReportAmount(reportTotal)}</td><td></td></tr></tfoot></table><script>window.onload=function(){window.print()}</script></body></html>`);
+    win.document.write(contractorSummaryHtml(reportTitle, reportRows, true));
     win.document.close();
   };
 
@@ -230,14 +223,9 @@ export default function ContractorMealsPage() {
       toast({ title: "No report data", description: "There are no contractor meal entries for this period.", variant: "destructive" });
       return;
     }
-    const worksheet = XLSX.utils.aoa_to_sheet([
-      [reportTitle],
-      [],
-      ["Contractor", "Special Lunch & Dinner Qty", "Total", "Bill No"],
-      ...reportRows.map((row) => [row.contractorName, row.special, Math.round(row.total * 100) / 100, row.billNo]),
-      ["Total", reportRows.reduce((sum, row) => sum + row.special, 0), Math.round(reportTotal * 100) / 100, ""],
-    ]);
-    worksheet["!cols"] = [{ wch: 36 }, { wch: 26 }, { wch: 16 }, { wch: 20 }];
+    const { sheetRows, showSpecial } = contractorSummaryData(reportTitle, reportRows);
+    const worksheet = XLSX.utils.aoa_to_sheet(sheetRows);
+    worksheet["!cols"] = [{ wch: 36 }, ...(showSpecial ? [{ wch: 26 }] : []), { wch: 16 }, { wch: 20 }];
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Summary");
     XLSX.writeFile(workbook, `Contractor_Bill_Summary_${reportMonth}_${reportYear}.xlsx`);
@@ -705,6 +693,40 @@ ${forPrint ? "<script>window.onload = function(){ window.print(); };</scr" + "ip
       return { file: new File([blob], fileName, { type: "image/jpeg" }), blob };
     } finally {
       iframe.remove();
+    }
+  };
+
+  const [sharingSummary, setSharingSummary] = useState(false);
+  const shareSummaryReport = async () => {
+    if (sharingSummary || !reportRows.length || reportFetching) return;
+    setSharingSummary(true);
+    try {
+      const fileName = `Contractor_Bill_Summary_${reportMonth}_${reportYear}.jpg`;
+      const { file, blob } = await renderInvoiceJpeg(contractorSummaryHtml(reportTitle, reportRows, false), fileName);
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: reportTitle });
+          return;
+        } catch (error) {
+          if (error instanceof Error && error.name === "AbortError") return;
+          throw error;
+        }
+      }
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = fileName;
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      toast({
+        title: "Summary report JPEG downloaded",
+        description: "WhatsApp par downloaded image attach karke bhejiye.",
+        action: <ToastAction altText="Open WhatsApp" asChild><a href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer">Open WhatsApp</a></ToastAction>,
+      });
+    } catch (error) {
+      toast({ title: "Summary share failed", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally {
+      setSharingSummary(false);
     }
   };
 
@@ -1256,6 +1278,9 @@ ${tbl(`Contractor-wise (${dashPeriodLabel})`, dashContractors.map((c) => ({ labe
               </Button>
               <Button variant="outline" onClick={exportSummaryReport} disabled={reportFetching || reportRows.length === 0} data-testid="button-export-summary-report">
                 <Download className="h-4 w-4 mr-1" /> Export Excel
+              </Button>
+              <Button variant="outline" className="text-green-600 border-green-600" onClick={shareSummaryReport} disabled={reportFetching || !reportRows.length || sharingSummary} data-testid="button-whatsapp-summary-report">
+                <MessageCircle className="h-4 w-4 mr-1" /> {sharingSummary ? "Ban raha hai..." : "WhatsApp (JPEG)"}
               </Button>
             </CardContent>
           </Card>
