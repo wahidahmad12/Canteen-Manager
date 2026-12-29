@@ -9,10 +9,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { useClientNames, useCurrentUser } from "@/hooks/use-reports";
-import { ArrowLeft, Download, Building2, Loader2, FileSpreadsheet } from "lucide-react";
+import { ArrowLeft, Download, Building2, Loader2, FileSpreadsheet, Printer } from "lucide-react";
 import { Link } from "wouter";
 import type { Employee, SalaryRecord } from "@shared/schema";
-import { buildEpfoArrearFilename, buildEpfoArrearText, splitEpfoArrearText } from "@/lib/epfo-arrear-export";
+import { buildEpfoArrearFilename, buildEpfoArrearText, splitEpfoArrearText, type EpfoArrearSource } from "@/lib/epfo-arrear-export";
+import { EpfoChallanDialog } from "@/components/epfo-challan-dialog";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 
@@ -44,10 +45,12 @@ export default function EpfoEsicPage() {
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [year, setYear] = useState(new Date().getFullYear());
   const [loadTrigger, setLoadTrigger] = useState(0);
+  const [challan, setChallan] = useState<{ rows: EpfoArrearSource[]; excludedCount: number; client: string; period: string } | null>(null);
 
-  const { data: employees = [] } = useQuery<Employee[]>({
+  const employeesQuery = useQuery<Employee[]>({
     queryKey: ["/api/employees"],
   });
+  const employees = employeesQuery.data ?? [];
 
   const clientsToFetch = useMemo(() => {
     if (selectedClient === "__all__") return clientNames.map(c => c.name);
@@ -205,6 +208,27 @@ export default function EpfoEsicPage() {
     toast({
       title: files.length === 1 ? "EPFO arrear text file exported" : `${files.length} EPFO arrear text files exported`,
       description: files.length > 1 ? "Allow multiple downloads in your browser if prompted." : undefined,
+    });
+  };
+
+  const openChallan = () => {
+    if (selectedClient === "__all__") {
+      toast({ title: "Select one client for the EPFO challan estimate", variant: "destructive" });
+      return;
+    }
+    if (!employeesQuery.isSuccess || employeesQuery.isFetching || loadTrigger === 0 || salaryQueries.length === 0 || salaryQueries.some(q => q.isFetching || !q.isSuccess)) {
+      toast({ title: "Load salary data successfully before printing", variant: "destructive" });
+      return;
+    }
+    if (!epfoData.some(row => salaryMap.has(row.employeeId))) {
+      toast({ title: "No saved EPFO salary records to print", variant: "destructive" });
+      return;
+    }
+    setChallan({
+      rows: epfoData.filter(row => salaryMap.has(row.employeeId)),
+      excludedCount: epfoData.filter(row => !salaryMap.has(row.employeeId)).length,
+      client: selectedClient,
+      period: `${MONTHS[month - 1]} ${year}`,
     });
   };
 
@@ -528,6 +552,9 @@ export default function EpfoEsicPage() {
 
           <TabsContent value="epfo" className="space-y-3">
             <div className="flex justify-end gap-2 flex-wrap">
+              <Button variant="outline" size="sm" onClick={openChallan} className="gap-1.5 text-xs sm:text-sm" data-testid="button-print-epfo-challan">
+                <Printer className="w-4 h-4 shrink-0" /> Print EPFO Estimate
+              </Button>
               <Button variant="outline" size="sm" onClick={exportArrearTextFile} className="gap-1.5 text-xs sm:text-sm" data-testid="button-export-arrear-ecr">
                 <FileSpreadsheet className="w-4 h-4 shrink-0" /> <span className="hidden sm:inline">Export</span> Arrear Text
               </Button>
@@ -668,6 +695,7 @@ export default function EpfoEsicPage() {
             </Card>
           </TabsContent>
         </Tabs>
+        {challan && <EpfoChallanDialog {...challan} onClose={() => setChallan(null)} />}
       </div>
     </Layout>
   );
