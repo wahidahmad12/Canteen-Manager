@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
@@ -16,6 +17,7 @@ interface EnvelopeClient {
 interface AddressSelection {
   clientId: string;
   branchId: string;
+  mobile: string;
 }
 
 const ENVELOPE_PRESETS = {
@@ -46,7 +48,7 @@ function AddressPicker({
       <Label className="font-semibold">{label} Address <span className="text-destructive">*</span></Label>
       <Select
         value={selection.clientId}
-        onValueChange={clientId => onChange({ clientId, branchId: "" })}
+        onValueChange={clientId => onChange({ clientId, branchId: "", mobile: "" })}
       >
         <SelectTrigger aria-label={`${label} client`} data-testid={`select-envelope-${label.toLowerCase()}-client`}>
           <SelectValue placeholder="Select client" />
@@ -57,7 +59,7 @@ function AddressPicker({
       </Select>
       <Select
         value={selection.branchId}
-        onValueChange={branchId => onChange({ ...selection, branchId })}
+        onValueChange={branchId => onChange({ ...selection, branchId, mobile: "" })}
         disabled={!selectedClient || branches.length === 0}
       >
         <SelectTrigger aria-label={`${label} branch`} data-testid={`select-envelope-${label.toLowerCase()}-branch`}>
@@ -75,6 +77,17 @@ function AddressPicker({
           {branches.find(branch => branch.id === selection.branchId)?.address}
         </p>
       )}
+      <Label htmlFor={`envelope-${label.toLowerCase()}-mobile`}>{label} Mobile No. (optional)</Label>
+      <Input
+        id={`envelope-${label.toLowerCase()}-mobile`}
+        data-testid={`input-envelope-${label.toLowerCase()}-mobile`}
+        type="tel"
+        autoComplete="off"
+        placeholder="Enter mobile number"
+        disabled={!selection.branchId}
+        value={selection.mobile}
+        onChange={event => onChange({ ...selection, mobile: event.target.value })}
+      />
     </div>
   );
 }
@@ -92,8 +105,8 @@ function escapeHtml(value: string) {
 export function EnvelopeAddressPrinter({ clients }: { clients: EnvelopeClient[] }) {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
-  const [from, setFrom] = useState<AddressSelection>({ clientId: "", branchId: "" });
-  const [to, setTo] = useState<AddressSelection>({ clientId: "", branchId: "" });
+  const [from, setFrom] = useState<AddressSelection>({ clientId: "", branchId: "", mobile: "" });
+  const [to, setTo] = useState<AddressSelection>({ clientId: "", branchId: "", mobile: "" });
   const [size, setSize] = useState<EnvelopeSize>("dl");
   const [feed, setFeed] = useState<"center" | "topleft">("center");
   const preset = ENVELOPE_PRESETS[size];
@@ -101,7 +114,7 @@ export function EnvelopeAddressPrinter({ clients }: { clients: EnvelopeClient[] 
   const getAddress = (selection: AddressSelection) => {
     const client = clients.find(option => String(option.id) === selection.clientId);
     const branch = client?.branches?.find(option => option.id === selection.branchId);
-    return client && branch ? { clientName: client.name, branchName: branch.name, address: branch.address } : null;
+    return client && branch ? { clientName: client.name, branchName: branch.name, address: branch.address, mobile: selection.mobile.trim() } : null;
   };
 
   const fromAddress = getAddress(from);
@@ -122,6 +135,7 @@ export function EnvelopeAddressPrinter({ clients }: { clients: EnvelopeClient[] 
         <strong>${escapeHtml(entry.clientName)}</strong><br>
         ${escapeHtml(entry.branchName)}<br>
         <div class="address">${escapeHtml(entry.address)}</div>
+        ${entry.mobile ? `<div>Mobile: ${escapeHtml(entry.mobile)}</div>` : ""}
       </div>`;
     printWindow.document.write(`<!doctype html>
       <html lang="en"><head><meta charset="utf-8"><title>Envelope Address</title>
@@ -148,6 +162,7 @@ export function EnvelopeAddressPrinter({ clients }: { clients: EnvelopeClient[] 
       <strong>{entry.clientName}</strong><br />
       {entry.branchName}<br />
       <span className="whitespace-pre-line">{entry.address}</span>
+      {entry.mobile && <div>Mobile: {entry.mobile}</div>}
     </div>
   );
 
