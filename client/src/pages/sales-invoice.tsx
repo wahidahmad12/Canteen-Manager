@@ -30,6 +30,7 @@ import { TaxInvoiceTab } from "./tax-invoice-tab";
 import { branchGstNo, type ClientBranch } from "@shared/client-offices";
 import { OpenQuotationTab } from "@/components/open-quotation-tab";
 import { RateUpdateDialog } from "@/components/rate-update-dialog";
+import { EnvelopeAddressPrinter } from "@/components/envelope-address-printer";
 import { allocatePoAmount, calculatePoAllocations, getSalesInvoicePoIds } from "@shared/po-allocation";
 
 interface PurchaseOrderType {
@@ -1070,6 +1071,7 @@ export default function SalesInvoicePage() {
             </div>
           </div>
           <div className="flex gap-2">
+            <EnvelopeAddressPrinter clients={clients} />
             {currentUser?.role === "admin" && (
               <Button variant="outline" size="sm" onClick={() => setRateDialogOpen(true)} data-testid="button-update-rates">
                 Update Rates
