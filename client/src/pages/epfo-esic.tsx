@@ -212,10 +212,6 @@ export default function EpfoEsicPage() {
   };
 
   const openChallan = () => {
-    if (selectedClient === "__all__") {
-      toast({ title: "Select one client for the EPFO challan estimate", variant: "destructive" });
-      return;
-    }
     if (!employeesQuery.isSuccess || employeesQuery.isFetching || loadTrigger === 0 || salaryQueries.length === 0 || salaryQueries.some(q => q.isFetching || !q.isSuccess)) {
       toast({ title: "Load salary data successfully before printing", variant: "destructive" });
       return;
@@ -227,7 +223,7 @@ export default function EpfoEsicPage() {
     setChallan({
       rows: epfoData.filter(row => salaryMap.has(row.employeeId)),
       excludedCount: epfoData.filter(row => !salaryMap.has(row.employeeId)).length,
-      client: selectedClient,
+      client: selectedClient === "__all__" ? "All Clients" : selectedClient,
       period: `${MONTHS[month - 1]} ${year}`,
     });
   };

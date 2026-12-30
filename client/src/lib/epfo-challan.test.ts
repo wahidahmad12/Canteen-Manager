@@ -25,6 +25,19 @@ test("calculates account-specific estimates and updates them when contributions 
   assert.equal(calculateChallan([member], "2026-02-15", "2026-02-14", 12, 1).rows[3].amounts["01"], 0);
 });
 
+test("aggregates EPFO estimate rows from multiple clients into an All Clients printout", () => {
+  const rows = [
+    { ...member, clientName: "Client A" },
+    { ...member, clientName: "Client B", epfContri: 1000, epsContri: 700, epfEpsDiff: 300 },
+  ];
+  const estimate = calculateChallan(rows, "2026-12-15", "2026-12-15", 12, 0);
+  assert.equal(estimate.rows[0].amounts["01"], member.epfContri + 1000);
+  assert.equal(estimate.rows[1].amounts["10"], member.epsContri + 700);
+  const html = challanPrintHtml(estimate, "All Clients", "December 2026", "2026-12-15", "2026-12-15", null, null, rows.length, 0);
+  assert.match(html, /Client: All Clients/);
+  assert.match(html, /Active employees with UAN and saved salary: 2/);
+});
+
 test("reproduces the three on-time sample totals from synthetic aggregate wage inputs", () => {
   const examples = [
     { epf: 38383, eps: 18732, diff: 19651, epfWages: 319800, edliWages: 224800, due: "2026-12-15", paid: "2026-12-15", admin: 1599, edli: 1124, total: 79489 },
