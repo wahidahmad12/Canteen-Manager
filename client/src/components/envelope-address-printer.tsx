@@ -114,7 +114,7 @@ export function EnvelopeAddressPrinter({ clients }: { clients: EnvelopeClient[] 
   const getAddress = (selection: AddressSelection) => {
     const client = clients.find(option => String(option.id) === selection.clientId);
     const branch = client?.branches?.find(option => option.id === selection.branchId);
-    return client && branch ? { clientName: client.name, branchName: branch.name, address: branch.address, mobile: selection.mobile.trim() } : null;
+    return branch ? { branchName: branch.name, address: branch.address, mobile: selection.mobile.trim() } : null;
   };
 
   const fromAddress = getAddress(from);
@@ -132,8 +132,7 @@ export function EnvelopeAddressPrinter({ clients }: { clients: EnvelopeClient[] 
     const htmlAddress = (entry: NonNullable<typeof fromAddress>, className: string, label: string) => `
       <div class="${className}">
         <div class="label">${label}</div>
-        <strong>${escapeHtml(entry.clientName)}</strong><br>
-        ${escapeHtml(entry.branchName)}<br>
+        <strong>${escapeHtml(entry.branchName)}</strong><br>
         <div class="address">${escapeHtml(entry.address)}</div>
         ${entry.mobile ? `<div>Mobile: ${escapeHtml(entry.mobile)}</div>` : ""}
       </div>`;
@@ -159,8 +158,7 @@ export function EnvelopeAddressPrinter({ clients }: { clients: EnvelopeClient[] 
   const previewAddress = (entry: NonNullable<typeof fromAddress>, className: string, label: string) => (
     <div className={className}>
       <p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-slate-600">{label}</p>
-      <strong>{entry.clientName}</strong><br />
-      {entry.branchName}<br />
+      <strong>{entry.branchName}</strong><br />
       <span className="whitespace-pre-line">{entry.address}</span>
       {entry.mobile && <div>Mobile: {entry.mobile}</div>}
     </div>
