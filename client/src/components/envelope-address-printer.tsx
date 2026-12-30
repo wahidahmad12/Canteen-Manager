@@ -109,6 +109,8 @@ export function EnvelopeAddressPrinter({ clients }: { clients: EnvelopeClient[] 
   const [to, setTo] = useState<AddressSelection>({ clientId: "", branchId: "", mobile: "" });
   const [size, setSize] = useState<EnvelopeSize>("dl");
   const [feed, setFeed] = useState<"center" | "topleft">("center");
+  const [fromSize, setFromSize] = useState(12);
+  const [toSize, setToSize] = useState(15);
   const preset = ENVELOPE_PRESETS[size];
 
   const getAddress = (selection: AddressSelection) => {
@@ -144,8 +146,8 @@ export function EnvelopeAddressPrinter({ clients }: { clients: EnvelopeClient[] 
         .sheet { width: 100%; height: 100%; display: flex; align-items: center; justify-content: ${feed === "center" ? "center" : "flex-start"}; }
         .envelope { width: ${preset.width}; height: ${preset.height}; position: relative; overflow: hidden; }
         .from, .to { position: absolute; line-height: 1.4; white-space: normal; }
-        .from { top: ${preset.fromTop}; left: ${preset.fromLeft}; width: 85mm; font-size: 10pt; }
-        .to { top: ${preset.toTop}; left: ${preset.toLeft}; width: ${preset.toWidth}; font-size: 13pt; line-height: 1.5; }
+        .from { top: ${preset.fromTop}; left: ${preset.fromLeft}; width: 85mm; font-size: ${fromSize}pt; }
+        .to { top: ${preset.toTop}; left: ${preset.toLeft}; width: ${preset.toWidth}; font-size: ${toSize}pt; line-height: 1.5; }
         .label { font-size: .8em; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; margin-bottom: 3px; }
         .address { white-space: pre-line; }
       </style></head><body><main class="sheet"><section class="envelope">
@@ -157,7 +159,7 @@ export function EnvelopeAddressPrinter({ clients }: { clients: EnvelopeClient[] 
 
   const previewAddress = (entry: NonNullable<typeof fromAddress>, className: string, label: string) => (
     <div className={className}>
-      <p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-slate-600">{label}</p>
+      <p className="mb-[3px] text-[0.8em] font-bold uppercase tracking-[0.05em] text-slate-600">{label}</p>
       <strong>{entry.branchName}</strong><br />
       <span className="whitespace-pre-line">{entry.address}</span>
       {entry.mobile && <div>Mobile: {entry.mobile}</div>}
@@ -203,14 +205,28 @@ export function EnvelopeAddressPrinter({ clients }: { clients: EnvelopeClient[] 
                 </Select>
               </div>
             </div>
+            <div className="flex flex-wrap gap-4">
+              {([
+                { label: "From", value: fromSize, setValue: setFromSize },
+                { label: "To", value: toSize, setValue: setToSize },
+              ] as const).map(({ label, value, setValue }) => (
+                <div key={label} className="flex items-center gap-2">
+                  <span className="text-sm font-medium">{label} text size</span>
+                  <Button type="button" variant="outline" size="sm" aria-label={`Decrease ${label} text size`} disabled={value <= 7} onClick={() => setValue(value - 1)}>-</Button>
+                  <span className="min-w-[3rem] text-center text-sm" aria-live="polite">{value}pt</span>
+                  <Button type="button" variant="outline" size="sm" aria-label={`Increase ${label} text size`} disabled={value >= 36} onClick={() => setValue(value + 1)}>+</Button>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">If an address is cut off, reduce its text size or choose a larger envelope.</p>
             <div className="overflow-x-auto rounded-lg bg-slate-100 p-4">
               <div
                 className="relative mx-auto overflow-hidden border border-dashed border-slate-400 bg-white text-slate-900 shadow-sm"
-                style={{ width: preset.width, height: preset.height }}
+                style={{ width: preset.width, height: preset.height, fontFamily: "Arial, sans-serif" }}
                 data-testid="envelope-preview"
               >
-                {fromAddress && <div className="absolute" style={{ top: preset.fromTop, left: preset.fromLeft }}>{previewAddress(fromAddress, "w-[85mm] text-[10pt] leading-[1.4]", "From:")}</div>}
-                {toAddress && <div className="absolute" style={{ top: preset.toTop, left: preset.toLeft, width: preset.toWidth }}>{previewAddress(toAddress, "text-[13pt] leading-[1.5]", "To:")}</div>}
+                {fromAddress && <div className="absolute" style={{ top: preset.fromTop, left: preset.fromLeft, fontSize: `${fromSize}pt` }}>{previewAddress(fromAddress, "w-[85mm] leading-[1.4]", "From:")}</div>}
+                {toAddress && <div className="absolute" style={{ top: preset.toTop, left: preset.toLeft, width: preset.toWidth, fontSize: `${toSize}pt` }}>{previewAddress(toAddress, "leading-[1.5]", "To:")}</div>}
               </div>
             </div>
             <div className="flex justify-end">
