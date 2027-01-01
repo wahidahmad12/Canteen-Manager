@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpenCheck, Download, FileUp, Printer, Search, Trash2, UserRoundPlus, UtensilsCrossed } from "lucide-react";
+import { BookOpenCheck, ChevronDown, Download, FileUp, Printer, Search, Trash2, UserRoundPlus, UtensilsCrossed } from "lucide-react";
 import { Layout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -633,7 +633,11 @@ export default function MealRegisterPage() {
         </Card>
 
         <Card className="overflow-hidden border border-slate-300 shadow-sm">
-          <CardHeader><CardTitle>{tr("eveningSnacks")} / {tr("nightSnacks")}</CardTitle></CardHeader>
+          <details className="group">
+            <summary className="flex cursor-pointer list-none items-center justify-between p-4 font-semibold [&::-webkit-details-marker]:hidden">
+              <span>{tr("eveningSnacks")} / {tr("nightSnacks")}</span>
+              <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
+            </summary>
           <CardContent>
             {snackQuery.isError ? <p role="alert" className="text-destructive">{snackQuery.error.message}</p> : <div className="overflow-x-auto"><table className="w-full text-sm">
               <thead><tr><th className="p-2 text-left">{tr("employeeId")}</th><th className="p-2 text-left">{tr("employeeName")}</th><th className="p-2 text-left">{tr("mealType")}</th><th className="p-2">{tr("paymentMethod")}</th><th className="no-print p-2">{tr("actions")}</th></tr></thead>
@@ -643,10 +647,15 @@ export default function MealRegisterPage() {
               </tr>)}</tbody>
             </table></div>}
           </CardContent>
+          </details>
         </Card>
         <Card className="overflow-hidden border border-slate-300 shadow-sm">
-          <CardHeader className="flex flex-col gap-3 bg-slate-800 p-3 text-white sm:flex-row sm:items-center sm:justify-between">
+          <details className="group">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 bg-slate-800 p-3 text-white [&::-webkit-details-marker]:hidden">
             <div><CardTitle className="text-sm font-extrabold">{tr("canteenRegister")} · {date} ({weekdayShort})</CardTitle><p className="text-[11px] text-slate-300">BF ₹5 · Lunch ₹20 · Both ₹25</p></div>
+            <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <CardHeader className="flex flex-col gap-3 bg-slate-800 p-3 text-white sm:flex-row sm:items-center sm:justify-end">
             <div className="no-print flex flex-wrap items-center gap-2">
               <Button className="border-slate-600 bg-slate-700 text-white hover:bg-slate-600" size="sm" variant={filter === "all" ? "default" : "outline"} onClick={() => setFilter("all")}>{tr("allEntries")} ({entries.length})</Button>
               <Button className="border-slate-600 bg-slate-700 text-white hover:bg-slate-600" size="sm" variant={filter === "pending" ? "default" : "outline"} onClick={() => setFilter("pending")}>{tr("pendingEntries")} ({permanentStats.pending})</Button>
@@ -685,6 +694,7 @@ export default function MealRegisterPage() {
               </table>
             </div>
           </CardContent>
+          </details>
         </Card>
           </section>
           <section className="min-w-0 space-y-4 xl:col-span-5">
@@ -740,10 +750,11 @@ export default function MealRegisterPage() {
           </section>
         </div>
         {snackQuery.isSuccess && <Card className="overflow-hidden border border-slate-300 shadow-sm">
-          <CardHeader className="bg-slate-900 p-3 text-white">
-            <CardTitle className="text-sm font-extrabold uppercase tracking-wide">{tr("canteenRegister")} · {tr("netCollection")}</CardTitle>
-            <p className="text-[11px] text-slate-300">Permanent + {tr("thirdParty")} · {date} ({weekdayName})</p>
-          </CardHeader>
+          <details className="group">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 bg-slate-900 p-3 text-white [&::-webkit-details-marker]:hidden">
+            <div><CardTitle className="text-sm font-extrabold uppercase tracking-wide">{tr("canteenRegister")} · {tr("netCollection")}</CardTitle><p className="text-[11px] text-slate-300">Permanent + {tr("thirdParty")} · {date} ({weekdayName})</p></div>
+            <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
           <CardContent className="overflow-x-auto p-0">
             <table className="w-full min-w-[640px] text-xs">
               <thead><tr className="bg-slate-100 text-left font-bold text-slate-700"><th className="p-2">{tr("mealType")}</th><th className="p-2 text-right">Permanent</th><th className="p-2 text-right">{tr("thirdParty")}</th><th className="bg-emerald-50 p-2 text-right text-emerald-950">{tr("netCollection")}</th></tr></thead>
@@ -761,10 +772,15 @@ export default function MealRegisterPage() {
               </tbody>
             </table>
           </CardContent>
+          </details>
         </Card>}
         <Card className="overflow-hidden border border-slate-300 shadow-sm">
-          <CardHeader className="flex flex-col gap-3 bg-slate-900 p-3 text-white">
+          <details className="group">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 bg-slate-900 p-3 text-white [&::-webkit-details-marker]:hidden">
             <CardTitle className="text-sm font-extrabold uppercase">{tr("paymentReport")}</CardTitle>
+            <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <CardHeader className="flex flex-col gap-3 bg-slate-900 p-3 text-white">
             <div className="no-print flex flex-wrap items-end gap-2">
               {(["month", "year"] as const).map((period) => <Button key={period} type="button" size="sm" variant={reportPeriod === period ? "default" : "outline"} aria-pressed={reportPeriod === period} className={reportPeriod === period ? "" : "text-slate-900"} onClick={() => setReportPeriod(period)}>{tr(period === "month" ? "monthlyReport" : "yearlyReport")}</Button>)}
               <div className="space-y-1"><Label htmlFor="payment-report-date" className="text-xs">{tr("reportDate")}</Label><Input id="payment-report-date" type="date" value={reportDate} onChange={(event) => setReportDate(event.target.value)} className="h-9 bg-white text-slate-900" /></div>
@@ -792,6 +808,7 @@ export default function MealRegisterPage() {
                 </tbody>
               </table>}
           </CardContent>
+          </details>
         </Card>
       </div>
 
