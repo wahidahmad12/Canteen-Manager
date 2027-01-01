@@ -30,12 +30,20 @@ import {
   type SnackType,
   type TpMealCode,
 } from "@shared/meal-register";
+import {
+  isTpLunchRateCode,
+  resolveTpLunchRates,
+  TP_LUNCH_RATE_CODES,
+  TP_LUNCH_RATE_DEFAULTS,
+  type TpLunchRates,
+} from "@shared/third-party-lunch-rates";
 
 type Diner = { id: number; dinerCode: string; oldEmployeeId: string; name: string };
 type RegisterEntry = MealEntry & { id: number; date: string; oldEmployeeId?: string | null; payments?: PaymentTransaction[] };
 type TpEntry = { id: number; date: string; mealCode: TpMealCode; qty: number; unitPrice: number; totalAmount: number; paymentMethod: PaymentMethod | null };
 type RegisterData = { entries: RegisterEntry[]; tpEntries: TpEntry[] };
 type SnackEntry = { id: number; date: string; dinerCode: string; dinerName: string; snackType: SnackType; amount: number; paymentMethod: PaymentMethod };
+type AnonymousBreakfastEntry = { id: number; date: string; amount: number; paymentMethod: PaymentMethod };
 type DuplicateError = Error & { entry?: RegisterEntry };
 type EntryAction = "settle" | "add_lunch_20" | "add_lunch_due";
 type PaymentReportRow = { period: string; permanent: PaymentTotals; thirdParty: PaymentTotals };
@@ -85,6 +93,7 @@ export default function MealRegisterPage() {
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<number | null>(null);
   const [customMeal, setCustomMeal] = useState<MealType>("Both");
   const [customCash, setCustomCash] = useState("");
+  const [anonymousBreakfastAmount, setAnonymousBreakfastAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
   const [tpPaymentMethod, setTpPaymentMethod] = useState<PaymentMethod>("cash");
   const [pendingAction, setPendingAction] = useState<{ entry: RegisterEntry; action: EntryAction } | null>(null);
@@ -98,6 +107,9 @@ export default function MealRegisterPage() {
   const [tapQty, setTapQty] = useState(1);
   const [showAllMenu, setShowAllMenu] = useState(false);
   const [confirmClearTp, setConfirmClearTp] = useState(false);
+  const [tpRateDialogOpen, setTpRateDialogOpen] = useState(false);
+  const [tpRateEffectiveFrom, setTpRateEffectiveFrom] = useState(() => canteenTime(new Date()).date);
+  const [tpRateDraft, setTpRateDraft] = useState<TpLunchRates>({ ...TP_LUNCH_RATE_DEFAULTS });
   const dinerCodeRef = useRef<HTMLInputElement>(null);
   const legacyFileRef = useRef<HTMLInputElement>(null);
   const currentTime = canteenTime(clock);
@@ -128,6 +140,11 @@ export default function MealRegisterPage() {
     queryFn: async () => (await apiRequest("GET", `/api/meal-register/snacks?date=${encodeURIComponent(date)}&clientName=${encodeURIComponent(selectedClient)}`)).json() as Promise<SnackEntry[]>,
     enabled: !!selectedClient,
   });
+  const anonymousBreakfastQuery = useQuery({
+    queryKey: ["/api/meal-register/anonymous-breakfast", date, selectedClient],
+    queryFn: async () => (await apiRequest("GET", `/api/meal-register/anonymous-breakfast?date=${encodeURIComponent(date)}&clientName=${encodeURIComponent(selectedClient)}`)).json() as Promise<AnonymousBreakfastEntry[]>,
+    enabled: !!selectedClient,
+  });
   const paymentReportQuery = useQuery({
     queryKey: ["/api/meal-register/payment-report", selectedClient, reportPeriod, reportDate],
     queryFn: async () => {
@@ -136,6 +153,11 @@ export default function MealRegisterPage() {
     },
     enabled: !!selectedClient && !!reportDate,
   });
+  const tpRatesQuery = useQuery({
+    queryKey: ["/api/meal-register/tp-rates"],
+    queryFn: async () => (await apiRequest("GET", "/api/meal-register/tp-rates")).json() as Promise<{ effectiveFrom: string; rates: TpLunchRates }[]>,
+  });
+  const tpLunchRates = resolveTpLunchRates(date, tpRatesQuery.data);
   const entries = registerQuery.data?.entries || [];
   const tpEntries = registerQuery.data?.tpEntries || [];
   const snacks = snackQuery.data ?? [];
@@ -160,6 +182,7 @@ export default function MealRegisterPage() {
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["/api/meal-register", date, selectedClient] });
     qc.invalidateQueries({ queryKey: ["/api/meal-register/snacks", date, selectedClient] });
+    qc.invalidateQueries({ queryKey: ["/api/meal-register/anonymous-breakfast", date, selectedClient] });
     qc.invalidateQueries({ queryKey: ["/api/meal-register/payment-report", selectedClient] });
   };
   const tpInvalidate = invalidate;
@@ -245,6 +268,23 @@ export default function MealRegisterPage() {
     onSuccess: () => { setConfirmSnack(null); invalidate(); },
     onError: (error: Error) => toast({ title: error.message, variant: "destructive" }),
   });
+  const anonymousBreakfastMutation = useMutation({
+    mutationFn: async () => {
+      const amount = Number(anonymousBreakfastAmount);
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) throw new Error(tr("paymentAmount"));
+      if (!paymentMethod) throw new Error(tr("selectPaymentMethod"));
+      return apiRequest("POST", "/api/meal-register/anonymous-breakfast", {
+        date, amount, paymentMethod, clientName: selectedClient,
+      });
+    },
+    onSuccess: () => { setAnonymousBreakfastAmount(""); invalidate(); },
+    onError: (error: Error) => toast({ title: error.message, variant: "destructive" }),
+  });
+  const deleteAnonymousBreakfastMutation = useMutation({
+    mutationFn: (id: number) => apiRequest("DELETE", `/api/meal-register/anonymous-breakfast/${id}?clientName=${encodeURIComponent(selectedClient)}`),
+    onSuccess: invalidate,
+    onError: (error: Error) => toast({ title: error.message, variant: "destructive" }),
+  });
   const tpDeleteMutation = useMutation({
     mutationFn: (id: number) => apiRequest("DELETE", `/api/meal-register/tp-entries/${id}?clientName=${encodeURIComponent(selectedClient)}`),
     onSuccess: tpInvalidate,
@@ -253,6 +293,18 @@ export default function MealRegisterPage() {
   const tpClearMutation = useMutation({
     mutationFn: () => apiRequest("DELETE", `/api/meal-register/tp-entries?date=${encodeURIComponent(date)}&clientName=${encodeURIComponent(selectedClient)}`),
     onSuccess: () => { setConfirmClearTp(false); invalidate(); },
+    onError: (error: Error) => toast({ title: error.message, variant: "destructive" }),
+  });
+  const tpRateMutation = useMutation({
+    mutationFn: () => apiRequest("PUT", "/api/meal-register/tp-rates", {
+      effectiveFrom: tpRateEffectiveFrom,
+      rates: tpRateDraft,
+    }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/meal-register/tp-rates"] });
+      setTpRateDialogOpen(false);
+      toast({ title: "Third-party lunch rates saved" });
+    },
     onError: (error: Error) => toast({ title: error.message, variant: "destructive" }),
   });
 
@@ -285,10 +337,14 @@ export default function MealRegisterPage() {
     };
   }, [tpEntries]);
   const snackTotal = snacks.reduce((sum, entry) => sum + entry.amount, 0);
+  const anonymousBreakfastEntries = anonymousBreakfastQuery.data ?? [];
+  const anonymousBreakfastTotal = anonymousBreakfastEntries.reduce((sum, entry) => sum + entry.amount, 0);
+  const permanentNetTotal = permanentStats.net + snackTotal + anonymousBreakfastTotal;
   const permanentPayments = calculatePaymentTotals([...entries.map((entry) => ({
     net: evaluateEntry(entry).netPaid,
     payments: entry.payments ?? [],
-  })), ...snacks.map((entry) => ({ net: entry.amount, payments: [{ paymentMethod: entry.paymentMethod, amount: entry.amount }] }))]);
+  })), ...snacks.map((entry) => ({ net: entry.amount, payments: [{ paymentMethod: entry.paymentMethod, amount: entry.amount }] })),
+  ...anonymousBreakfastEntries.map((entry) => ({ net: entry.amount, payments: [{ paymentMethod: entry.paymentMethod, amount: entry.amount }] }))]);
   const thirdPartyPayments = calculatePaymentTotals(tpEntries.map((entry) => ({
     net: Number(entry.totalAmount),
     payments: [{ paymentMethod: entry.paymentMethod, amount: Number(entry.totalAmount) }],
@@ -337,9 +393,15 @@ export default function MealRegisterPage() {
       setPendingAction({ entry, action });
     }
   };
+  const openTpRateDialog = () => {
+    const effectiveFrom = canteenTime(new Date()).date;
+    setTpRateEffectiveFrom(effectiveFrom);
+    setTpRateDraft(resolveTpLunchRates(effectiveFrom, tpRatesQuery.data));
+    setTpRateDialogOpen(true);
+  };
 
-  const dailyReport = useMemo(() => makeDailyCanteenReport(selectedClient, date, entries, snacks, tpEntries), [selectedClient, date, entries, snacks, tpEntries]);
-  const reportReady = !!selectedClient && !!date && registerQuery.isSuccess && !registerQuery.isFetching && snackQuery.isSuccess && !snackQuery.isFetching;
+  const dailyReport = useMemo(() => makeDailyCanteenReport(selectedClient, date, entries, snacks, tpEntries, anonymousBreakfastEntries), [selectedClient, date, entries, snacks, tpEntries, anonymousBreakfastEntries]);
+  const reportReady = !!selectedClient && !!date && registerQuery.isSuccess && !registerQuery.isFetching && snackQuery.isSuccess && !snackQuery.isFetching && anonymousBreakfastQuery.isSuccess && !anonymousBreakfastQuery.isFetching;
   const exportExcel = async () => {
     try {
       const ExcelJS = (await import("exceljs")).default;
@@ -437,11 +499,11 @@ export default function MealRegisterPage() {
   };
 
   const cards = [
-    { title: tr("breakfastStat"), value: `${permanentStats.bfCount + thirdPartyStats.breakfastCount} ${tr("count")} · ${formatMoney(permanentStats.bfAmount + thirdPartyStats.totals.TP_BF.amount)}`, detail: `Perm: ${permanentStats.bfCount} (${formatMoney(permanentStats.bfAmount)}) + TP: ${thirdPartyStats.breakfastCount} (${formatMoney(thirdPartyStats.totals.TP_BF.amount)})`, color: "border-emerald-200 text-emerald-800", badge: "bg-emerald-100 text-emerald-800" },
+    { title: tr("breakfastStat"), value: `${permanentStats.bfCount + thirdPartyStats.breakfastCount} ${tr("count")} · ${formatMoney(permanentStats.bfAmount + anonymousBreakfastTotal + thirdPartyStats.totals.TP_BF.amount)}`, detail: `Perm: ${permanentStats.bfCount} (${formatMoney(permanentStats.bfAmount + anonymousBreakfastTotal)}) + TP: ${thirdPartyStats.breakfastCount} (${formatMoney(thirdPartyStats.totals.TP_BF.amount)})`, color: "border-emerald-200 text-emerald-800", badge: "bg-emerald-100 text-emerald-800" },
     { title: tr("lunchStat"), value: `${permanentStats.lunchCount + thirdPartyStats.lunchCount} ${tr("count")} · ${formatMoney(permanentStats.lunchAmount + thirdPartyStats.lunchAmount)}`, detail: `Perm: ${permanentStats.lunchCount} (${formatMoney(permanentStats.lunchAmount)}) + TP: ${thirdPartyStats.lunchCount} (${formatMoney(thirdPartyStats.lunchAmount)})`, color: "border-indigo-200 text-indigo-800", badge: "bg-indigo-100 text-indigo-800" },
     { title: tr("pendingDue"), value: `${formatMoney(permanentStats.due)} (${permanentStats.pending})`, detail: `${tr("pendingReturn")}: ${formatMoney(permanentStats.returnAmount)}`, color: "border-amber-300 bg-amber-50 text-amber-900", badge: "bg-amber-100 text-amber-900" },
-    { title: tr("netStat"), value: `${tr("netStat")}: ${formatMoney(permanentStats.net + snackTotal)} Perm`, detail: `${formatMoney(thirdPartyStats.amount)} TP · Morn ${formatMoney(permanentStats.morningCash)} · Lunch ${formatMoney(permanentStats.lunchCash)}`, color: "border-slate-200 text-blue-800", badge: "bg-slate-100 text-slate-700" },
-    { title: tr("netCollection"), value: formatMoney(permanentStats.net + snackTotal + thirdPartyStats.amount), detail: `${permanentStats.bfCount + permanentStats.lunchCount + snacks.length + thirdPartyStats.breakfastCount + thirdPartyStats.lunchCount + thirdPartyStats.totals.TP_SNACK.qty} ${tr("count")} · Perm + TP`, color: "border-slate-900 bg-slate-900 text-emerald-400", badge: "bg-amber-500/20 text-amber-300" },
+    { title: tr("netStat"), value: `${tr("netStat")}: ${formatMoney(permanentNetTotal)} Perm`, detail: `${formatMoney(thirdPartyStats.amount)} TP · Morn ${formatMoney(permanentStats.morningCash)} · Lunch ${formatMoney(permanentStats.lunchCash)}`, color: "border-slate-200 text-blue-800", badge: "bg-slate-100 text-slate-700" },
+    { title: tr("netCollection"), value: formatMoney(permanentNetTotal + thirdPartyStats.amount), detail: `${permanentStats.bfCount + permanentStats.lunchCount + snacks.length + thirdPartyStats.breakfastCount + thirdPartyStats.lunchCount + thirdPartyStats.totals.TP_SNACK.qty} ${tr("count")} · Perm + TP`, color: "border-slate-900 bg-slate-900 text-emerald-400", badge: "bg-amber-500/20 text-amber-300" },
   ];
 
   return (
@@ -521,6 +583,22 @@ export default function MealRegisterPage() {
               </div>}
             </div>
             <PaymentButtons value={paymentMethod} onChange={setPaymentMethod} />
+            {showRegular && <div className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="min-w-40 flex-1 space-y-1">
+                  <Label htmlFor="anonymous-breakfast-amount">{tr("breakfastWithoutId")}</Label>
+                  <Input id="anonymous-breakfast-amount" inputMode="decimal" type="number" min="0.01" max="100000" step="0.01" value={anonymousBreakfastAmount} onChange={(event) => setAnonymousBreakfastAmount(event.target.value)} />
+                </div>
+                <Button type="button" disabled={!selectedClient || !anonymousBreakfastAmount || anonymousBreakfastMutation.isPending} onClick={() => anonymousBreakfastMutation.mutate()}>{tr("addEntry")}</Button>
+              </div>
+              {anonymousBreakfastEntries.length > 0 && <div className="flex flex-wrap gap-1.5 text-xs">
+                {anonymousBreakfastEntries.map((entry) => <span key={entry.id} className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-white px-2 py-1">
+                  {formatMoney(entry.amount)} · {tr(entry.paymentMethod)}
+                  <button type="button" aria-label={tr("confirmDelete")} onClick={() => deleteAnonymousBreakfastMutation.mutate(entry.id)} className="font-bold text-destructive">×</button>
+                </span>)}
+                <span className="font-bold">{tr("total")}: {formatMoney(anonymousBreakfastTotal)}</span>
+              </div>}
+            </div>}
             {showRegular && <div className="space-y-1.5">
               <p className="text-[11px] font-bold uppercase text-slate-600">2. {tr("oneTapEntry")}</p>
               <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-1.5">
@@ -618,9 +696,11 @@ export default function MealRegisterPage() {
               <select id="tap-quantity" value={tapQty} onChange={(event) => setTapQty(Number(event.target.value))} className="h-9 rounded-md border border-purple-300 bg-white px-2 text-sm">{[1, 2, 5, 10].map((qty) => <option key={qty} value={qty}>+{qty}</option>)}</select>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showAllMenu} onChange={(event) => setShowAllMenu(event.target.checked)} />{tr("showAllMenu")}</label>
               {user?.role === "admin" && <Button disabled={!selectedClient} size="sm" variant="destructive" onClick={() => setConfirmClearTp(true)}>{tr("clearTp")}</Button>}
+              {user?.role === "admin" && <Button disabled={tpRatesQuery.isLoading || tpRatesQuery.isError} size="sm" variant="outline" onClick={openTpRateDialog}>Change Lunch Rates</Button>}
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
+            {tpRatesQuery.isError && <p className="text-sm text-destructive" role="alert">Could not load third-party lunch rates: {tpRatesQuery.error.message}</p>}
             <PaymentButtons value={tpPaymentMethod} onChange={setTpPaymentMethod} />
             <div className="no-print grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {(Object.values(TP_MEAL_CATALOG)).map((meal) => {
@@ -629,11 +709,12 @@ export default function MealRegisterPage() {
                 const isHidden = !available && !showAllMenu && meal.category === "LUNCH";
                 if (isHidden) return null;
                 const labelKey = { TP_BF: "tpBreakfast", TP_SNACK: "eveningSnacks", TP_VEG: "tpVegLunch", TP_EGG: "tpEggLunch", TP_FISH: "tpFishLunch", TP_CHICKEN: "tpChickenLunch", TP_OUTSIDE: "tpOutsideLunch" }[meal.code] as Parameters<typeof tr>[0];
+                const price = isTpLunchRateCode(meal.code) ? tpLunchRates[meal.code] : meal.price;
                 return <Button key={meal.code} variant="outline" disabled={!selectedClient || !available || tpAddMutation.isPending} className={`h-auto min-h-16 justify-between whitespace-normal border-purple-200 bg-white text-left hover:bg-purple-50 ${meal.code === "TP_BF" ? "border-emerald-300 bg-emerald-50 hover:bg-emerald-100" : ""}`} onClick={() => {
                   if (!tpPaymentMethod) toast({ title: tr("selectPaymentMethod"), variant: "destructive" });
                   else tpAddMutation.mutate({ mealCode: meal.code as TpMealCode, qty: tapQty, method: tpPaymentMethod });
                 }}>
-                  <span>{tr(labelKey)} · ₹{meal.price}{!available ? ` · ${tr("notAvailable")}` : ""}</span><span className="font-bold">+{tapQty} ({formatMoney(tapQty * meal.price)})</span>
+                  <span>{tr(labelKey)} · ₹{price}{!available ? ` · ${tr("notAvailable")}` : ""}</span><span className="font-bold">+{tapQty} ({formatMoney(tapQty * price)})</span>
                 </Button>;
               })}
             </div>
@@ -642,7 +723,8 @@ export default function MealRegisterPage() {
                 <thead><tr className="border-b bg-purple-900 text-left text-[11px] font-bold text-white"><th className="p-2">{tr("thirdParty")}</th><th className="p-2 text-right">{tr("rate")}</th><th className="p-2 text-right">{tr("count")}</th><th className="p-2 text-right">{tr("netCollection")}</th></tr></thead>
                 <tbody>{(Object.keys(TP_MEAL_CATALOG) as TpMealCode[]).map((code) => {
                   const labelKey = { TP_BF: "tpBreakfast", TP_SNACK: "eveningSnacks", TP_VEG: "tpVegLunch", TP_EGG: "tpEggLunch", TP_FISH: "tpFishLunch", TP_CHICKEN: "tpChickenLunch", TP_OUTSIDE: "tpOutsideLunch" }[code] as Parameters<typeof tr>[0];
-                  return <tr key={code} className="border-b last:border-0"><td className="p-2">{tr(labelKey)}</td><td className="p-2 text-right">{formatMoney(TP_MEAL_CATALOG[code].price)}</td><td className="p-2 text-right">{thirdPartyStats.totals[code].qty}</td><td className="p-2 text-right">{formatMoney(thirdPartyStats.totals[code].amount)}</td></tr>;
+                  const price = isTpLunchRateCode(code) ? tpLunchRates[code] : TP_MEAL_CATALOG[code].price;
+                  return <tr key={code} className="border-b last:border-0"><td className="p-2">{tr(labelKey)}</td><td className="p-2 text-right">{formatMoney(price)}</td><td className="p-2 text-right">{thirdPartyStats.totals[code].qty}</td><td className="p-2 text-right">{formatMoney(thirdPartyStats.totals[code].amount)}</td></tr>;
                 })}</tbody>
               </table>
             </div>
@@ -666,7 +748,7 @@ export default function MealRegisterPage() {
             <table className="w-full min-w-[640px] text-xs">
               <thead><tr className="bg-slate-100 text-left font-bold text-slate-700"><th className="p-2">{tr("mealType")}</th><th className="p-2 text-right">Permanent</th><th className="p-2 text-right">{tr("thirdParty")}</th><th className="bg-emerald-50 p-2 text-right text-emerald-950">{tr("netCollection")}</th></tr></thead>
               <tbody>
-                <tr className="border-b"><td className="p-2 font-semibold">{tr("breakfastStat")}</td><td className="p-2 text-right">{permanentStats.bfCount} · {formatMoney(permanentStats.bfAmount)}</td><td className="p-2 text-right">{thirdPartyStats.breakfastCount} · {formatMoney(thirdPartyStats.totals.TP_BF.amount)}</td><td className="bg-emerald-50 p-2 text-right font-bold">{permanentStats.bfCount + thirdPartyStats.breakfastCount} · {formatMoney(permanentStats.bfAmount + thirdPartyStats.totals.TP_BF.amount)}</td></tr>
+                <tr className="border-b"><td className="p-2 font-semibold">{tr("breakfastStat")}</td><td className="p-2 text-right">{permanentStats.bfCount} · {formatMoney(permanentStats.bfAmount + anonymousBreakfastTotal)}</td><td className="p-2 text-right">{thirdPartyStats.breakfastCount} · {formatMoney(thirdPartyStats.totals.TP_BF.amount)}</td><td className="bg-emerald-50 p-2 text-right font-bold">{permanentStats.bfCount + thirdPartyStats.breakfastCount} · {formatMoney(permanentStats.bfAmount + anonymousBreakfastTotal + thirdPartyStats.totals.TP_BF.amount)}</td></tr>
                 <tr className="border-b"><td className="p-2 font-semibold">{tr("lunchStat")}</td><td className="p-2 text-right">{permanentStats.lunchCount} · {formatMoney(permanentStats.lunchAmount)}</td><td className="p-2 text-right">{thirdPartyStats.lunchCount} · {formatMoney(thirdPartyStats.lunchAmount)}</td><td className="bg-emerald-50 p-2 text-right font-bold">{permanentStats.lunchCount + thirdPartyStats.lunchCount} · {formatMoney(permanentStats.lunchAmount + thirdPartyStats.lunchAmount)}</td></tr>
                 {(["evening", "night"] as const).map((type) => {
                   const count = snacks.filter((entry) => entry.snackType === type).length;
@@ -674,7 +756,7 @@ export default function MealRegisterPage() {
                   const tp = type === "evening" ? thirdPartyStats.totals.TP_SNACK : { qty: 0, amount: 0 };
                   return <tr key={type} className="border-b"><td className="p-2 font-semibold">{tr(type === "evening" ? "eveningSnacks" : "nightSnacks")}</td><td className="p-2 text-right">{count} · {formatMoney(amount)}</td><td className="p-2 text-right">{tp.qty} · {formatMoney(tp.amount)}</td><td className="bg-emerald-50 p-2 text-right font-bold">{count + tp.qty} · {formatMoney(amount + tp.amount)}</td></tr>;
                 })}
-                <tr className="bg-slate-100 font-extrabold"><td className="p-2">{tr("netCollection")}</td><td className="p-2 text-right">{formatMoney(permanentStats.net + snackTotal)}</td><td className="p-2 text-right">{formatMoney(thirdPartyStats.amount)}</td><td className="bg-emerald-100 p-2 text-right">{formatMoney(permanentStats.net + snackTotal + thirdPartyStats.amount)}</td></tr>
+                <tr className="bg-slate-100 font-extrabold"><td className="p-2">{tr("netCollection")}</td><td className="p-2 text-right">{formatMoney(permanentNetTotal)}</td><td className="p-2 text-right">{formatMoney(thirdPartyStats.amount)}</td><td className="bg-emerald-100 p-2 text-right">{formatMoney(permanentNetTotal + thirdPartyStats.amount)}</td></tr>
                 {(["cash", "online", "unknown"] as const).map((method) => <tr key={method} className="border-t"><td className="p-2 font-semibold">{method === "unknown" ? tr("unknownPayment") : tr(method)}</td><td className="p-2 text-right">{formatMoney(permanentPayments[method])}</td><td className="p-2 text-right">{formatMoney(thirdPartyPayments[method])}</td><td className="bg-emerald-50 p-2 text-right">{formatMoney(permanentPayments[method] + thirdPartyPayments[method])}</td></tr>)}
               </tbody>
             </table>
@@ -760,6 +842,39 @@ export default function MealRegisterPage() {
       <Dialog open={confirmClearTp} onOpenChange={setConfirmClearTp}>
         <DialogContent><DialogHeader><DialogTitle>{tr("clearTp")}</DialogTitle><DialogDescription>{tr("confirmDelete")} · {date}</DialogDescription></DialogHeader>
           <DialogFooter><Button variant="outline" onClick={() => setConfirmClearTp(false)}>{tr("cancel")}</Button><Button variant="destructive" disabled={tpClearMutation.isPending} onClick={() => tpClearMutation.mutate()}>{tr("clearTp")}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={tpRateDialogOpen} onOpenChange={(open) => !tpRateMutation.isPending && setTpRateDialogOpen(open)}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Third-Party Lunch Rates</DialogTitle>
+            <DialogDescription>Set prices by effective date. Existing register entries keep their saved amounts.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(event) => { event.preventDefault(); tpRateMutation.mutate(); }} className="space-y-4">
+            <div className="space-y-1">
+              <Label htmlFor="tp-rate-effective-date">Effective from</Label>
+              <Input id="tp-rate-effective-date" type="date" min={currentTime.date} required value={tpRateEffectiveFrom} onChange={(event) => setTpRateEffectiveFrom(event.target.value)} />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {TP_LUNCH_RATE_CODES.map((code) => {
+                const label = { TP_VEG: "Veg Lunch", TP_EGG: "Egg Lunch", TP_FISH: "Fish Lunch", TP_CHICKEN: "Chicken Lunch", TP_OUTSIDE: "Outside Lunch" }[code];
+                return <div key={code} className="space-y-1">
+                  <Label htmlFor={`tp-rate-${code}`}>{label} (₹)</Label>
+                  <Input id={`tp-rate-${code}`} type="number" min={0} max={100000} step="0.01" required value={tpRateDraft[code]} onChange={(event) => setTpRateDraft((rates) => ({ ...rates, [code]: Number(event.target.value) }))} />
+                </div>;
+              })}
+            </div>
+            {tpRatesQuery.data && tpRatesQuery.data.length > 0 && <div className="space-y-1 border-t pt-3">
+              <p className="text-sm font-semibold">Saved rate schedule</p>
+              {tpRatesQuery.data.map((period) => <p key={period.effectiveFrom} className="text-xs text-muted-foreground">
+                {period.effectiveFrom}: {TP_LUNCH_RATE_CODES.map((code) => `₹${period.rates[code]}`).join(" / ")}
+              </p>)}
+            </div>}
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={tpRateMutation.isPending} onClick={() => setTpRateDialogOpen(false)}>{tr("cancel")}</Button>
+              <Button type="submit" disabled={tpRateMutation.isPending}>{tpRateMutation.isPending ? "Saving..." : "Save Rates"}</Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </Layout>

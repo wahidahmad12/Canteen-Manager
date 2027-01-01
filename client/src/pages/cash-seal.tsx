@@ -12,21 +12,23 @@ import {
   IndianRupee, BarChart3, Calendar, Printer, Search, Trash2
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { useCreateCashSeal, useUpdateCashSeal, useDeleteCashSeal, useCashSeals, useBananaRates } from "@/hooks/use-reports";
+import { useCreateCashSeal, useUpdateCashSeal, useDeleteCashSeal, useCashSeals, useBananaRates, useTpLunchRates } from "@/hooks/use-reports";
 import { queryClient } from "@/lib/queryClient";
 import { useLocation } from "wouter";
 import { bananaRateForDate } from "@shared/banana-rate";
+import { resolveTpLunchRates } from "@shared/third-party-lunch-rates";
 import { highestExpenseDates } from "@/lib/cash-seal-expense-highlights";
 
 // ── Rates ─────────────────────────────────────────────────────────
 const PS_RATES = { bf: 5, ln: 20, ev: 10, nt: 10 };
-const TP_RATES = { bf: 20, lv: 35, ev: 20, nt: 20, eg: 45, fs: 55, ck: 65 };
+const TP_RATES = { bf: 20, ev: 20, nt: 20 };
 const fmtN = (n: number) =>
   "₹" + n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // ── Totals helper for list view ────────────────────────────────────
-function calcTotals(s: any, bananaSchedule: any[] = []) {
+function calcTotals(s: any, bananaSchedule: any[] = [], tpLunchRateSchedule: any[] = []) {
   const n = (v: any) => Number(v) || 0;
+  const tpLunchRates = resolveTpLunchRates(String(s.date ?? "").slice(0, 10), tpLunchRateSchedule);
   const psIncome =
     n(s.incomePsBreakfastCashQty) * PS_RATES.bf + n(s.incomePsLunchCashQty) * PS_RATES.ln +
     n(s.incomePsEveningCashQty) * PS_RATES.ev + n(s.incomePsNightCashQty) * PS_RATES.nt +
@@ -35,15 +37,15 @@ function calcTotals(s: any, bananaSchedule: any[] = []) {
     n(s.incomePsEveningOnlineQty) * PS_RATES.ev + n(s.incomePsNightOnlineQty) * PS_RATES.nt +
     n(s.incomePsRechargeRate) * n(s.incomePsRechargeOnlineQty);
   const tpIncome =
-    n(s.incomeTpBreakfastCashQty) * TP_RATES.bf + n(s.incomeTpLunchVegCashQty) * TP_RATES.lv +
+    n(s.incomeTpBreakfastCashQty) * TP_RATES.bf + n(s.incomeTpLunchVegCashQty) * tpLunchRates.TP_VEG +
     n(s.incomeTpLunchNvRate) * n(s.incomeTpLunchNvCashQty) +
-    n(s.incomeTpLunchEggCashQty) * TP_RATES.eg + n(s.incomeTpLunchFishCashQty) * TP_RATES.fs +
-    n(s.incomeTpLunchChickenCashQty) * TP_RATES.ck +
+    n(s.incomeTpLunchEggCashQty) * tpLunchRates.TP_EGG + n(s.incomeTpLunchFishCashQty) * tpLunchRates.TP_FISH +
+    n(s.incomeTpLunchChickenCashQty) * tpLunchRates.TP_CHICKEN + n(s.incomeTpLunchOutsideCashQty) * tpLunchRates.TP_OUTSIDE +
     n(s.incomeTpEveningCashQty) * TP_RATES.ev + n(s.incomeTpNightCashQty) * TP_RATES.nt +
-    n(s.incomeTpBreakfastOnlineQty) * TP_RATES.bf + n(s.incomeTpLunchVegOnlineQty) * TP_RATES.lv +
+    n(s.incomeTpBreakfastOnlineQty) * TP_RATES.bf + n(s.incomeTpLunchVegOnlineQty) * tpLunchRates.TP_VEG +
     n(s.incomeTpLunchNvRate) * n(s.incomeTpLunchNvOnlineQty) +
-    n(s.incomeTpLunchEggOnlineQty) * TP_RATES.eg + n(s.incomeTpLunchFishOnlineQty) * TP_RATES.fs +
-    n(s.incomeTpLunchChickenOnlineQty) * TP_RATES.ck +
+    n(s.incomeTpLunchEggOnlineQty) * tpLunchRates.TP_EGG + n(s.incomeTpLunchFishOnlineQty) * tpLunchRates.TP_FISH +
+    n(s.incomeTpLunchChickenOnlineQty) * tpLunchRates.TP_CHICKEN + n(s.incomeTpLunchOutsideOnlineQty) * tpLunchRates.TP_OUTSIDE +
     n(s.incomeTpEveningOnlineQty) * TP_RATES.ev + n(s.incomeTpNightOnlineQty) * TP_RATES.nt;
   const legacyIncome =
     n(s.incomeMorningQty) * 5 + n(s.incomeLunchQty) * 20 +
@@ -487,7 +489,9 @@ export default function CashSeal() {
   const deleteMutation = useDeleteCashSeal();
   const { data: records = [], isLoading: recordsLoading } = useCashSeals();
   const { data: bananaRateSchedule = [], isSuccess: ratesReady, isError: ratesError } = useBananaRates();
+  const { data: tpLunchRateSchedule = [], isSuccess: tpLunchRatesReady, isError: tpLunchRatesError } = useTpLunchRates();
   const bananaRate = bananaRateForDate(format(date, "yyyy-MM-dd"), bananaRateSchedule);
+  const tpLunchRates = resolveTpLunchRates(format(date, "yyyy-MM-dd"), tpLunchRateSchedule);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
   // ── PS state ───────────────────────────────────────────────────
@@ -511,6 +515,7 @@ export default function CashSeal() {
   const [tpEgCash, setTpEgCash] = useState(0);
   const [tpFsCash, setTpFsCash] = useState(0);
   const [tpCkCash, setTpCkCash] = useState(0);
+  const [tpOutsideCash, setTpOutsideCash] = useState(0);
   const [tpEvCash, setTpEvCash] = useState(0);
   const [tpNtCash, setTpNtCash] = useState(0);
   const [tpBfOnline, setTpBfOnline] = useState(0);
@@ -519,6 +524,7 @@ export default function CashSeal() {
   const [tpEgOnline, setTpEgOnline] = useState(0);
   const [tpFsOnline, setTpFsOnline] = useState(0);
   const [tpCkOnline, setTpCkOnline] = useState(0);
+  const [tpOutsideOnline, setTpOutsideOnline] = useState(0);
   const [tpEvOnline, setTpEvOnline] = useState(0);
   const [tpNtOnline, setTpNtOnline] = useState(0);
 
@@ -561,12 +567,12 @@ export default function CashSeal() {
     setTpBfCash(n(rec.incomeTpBreakfastCashQty)); setTpLvCash(n(rec.incomeTpLunchVegCashQty));
     setTpNvRate(n(rec.incomeTpLunchNvRate)); setTpNvCash(n(rec.incomeTpLunchNvCashQty));
     setTpEgCash(n(rec.incomeTpLunchEggCashQty)); setTpFsCash(n(rec.incomeTpLunchFishCashQty));
-    setTpCkCash(n(rec.incomeTpLunchChickenCashQty));
+    setTpCkCash(n(rec.incomeTpLunchChickenCashQty)); setTpOutsideCash(n(rec.incomeTpLunchOutsideCashQty));
     setTpEvCash(n(rec.incomeTpEveningCashQty)); setTpNtCash(n(rec.incomeTpNightCashQty));
     setTpBfOnline(n(rec.incomeTpBreakfastOnlineQty)); setTpLvOnline(n(rec.incomeTpLunchVegOnlineQty));
     setTpNvOnline(n(rec.incomeTpLunchNvOnlineQty));
     setTpEgOnline(n(rec.incomeTpLunchEggOnlineQty)); setTpFsOnline(n(rec.incomeTpLunchFishOnlineQty));
-    setTpCkOnline(n(rec.incomeTpLunchChickenOnlineQty));
+    setTpCkOnline(n(rec.incomeTpLunchChickenOnlineQty)); setTpOutsideOnline(n(rec.incomeTpLunchOutsideOnlineQty));
     setTpEvOnline(n(rec.incomeTpEveningOnlineQty)); setTpNtOnline(n(rec.incomeTpNightOnlineQty));
     setBananaQty(n(rec.expenseBananaQty)); setDahiBharQty(n(rec.expenseDahiBharQty));
     setDahiBharRate(n(rec.expenseDahiBharRate)); setOtherExpense(n(rec.expenseOtherAmount));
@@ -581,9 +587,9 @@ export default function CashSeal() {
     setPsBfCash(0); setPsLnCash(0); setPsEvCash(0); setPsNtCash(0); setPsRcRate(1); setPsRcCash(0);
     setPsBfOnline(0); setPsLnOnline(0); setPsEvOnline(0); setPsNtOnline(0); setPsRcOnline(0);
     setTpBfCash(0); setTpLvCash(0); setTpNvRate(0); setTpNvCash(0);
-    setTpEgCash(0); setTpFsCash(0); setTpCkCash(0); setTpEvCash(0); setTpNtCash(0);
+    setTpEgCash(0); setTpFsCash(0); setTpCkCash(0); setTpOutsideCash(0); setTpEvCash(0); setTpNtCash(0);
     setTpBfOnline(0); setTpLvOnline(0); setTpNvOnline(0);
-    setTpEgOnline(0); setTpFsOnline(0); setTpCkOnline(0); setTpEvOnline(0); setTpNtOnline(0);
+    setTpEgOnline(0); setTpFsOnline(0); setTpCkOnline(0); setTpOutsideOnline(0); setTpEvOnline(0); setTpNtOnline(0);
     setBananaQty(0); setDahiBharQty(0); setDahiBharRate(0); setOtherExpense(0);
     setAkbarAliAmount(0); setAkbarAliManual(false); setPutDays(0); setDate(new Date());
     originalRec.current = null;
@@ -606,12 +612,12 @@ export default function CashSeal() {
       tpBfCash !== n(r.incomeTpBreakfastCashQty) || tpLvCash !== n(r.incomeTpLunchVegCashQty) ||
       tpNvRate !== n(r.incomeTpLunchNvRate) || tpNvCash !== n(r.incomeTpLunchNvCashQty) ||
       tpEgCash !== n(r.incomeTpLunchEggCashQty) || tpFsCash !== n(r.incomeTpLunchFishCashQty) ||
-      tpCkCash !== n(r.incomeTpLunchChickenCashQty) ||
+      tpCkCash !== n(r.incomeTpLunchChickenCashQty) || tpOutsideCash !== n(r.incomeTpLunchOutsideCashQty) ||
       tpEvCash !== n(r.incomeTpEveningCashQty) || tpNtCash !== n(r.incomeTpNightCashQty) ||
       tpBfOnline !== n(r.incomeTpBreakfastOnlineQty) || tpLvOnline !== n(r.incomeTpLunchVegOnlineQty) ||
       tpNvOnline !== n(r.incomeTpLunchNvOnlineQty) ||
       tpEgOnline !== n(r.incomeTpLunchEggOnlineQty) || tpFsOnline !== n(r.incomeTpLunchFishOnlineQty) ||
-      tpCkOnline !== n(r.incomeTpLunchChickenOnlineQty) ||
+      tpCkOnline !== n(r.incomeTpLunchChickenOnlineQty) || tpOutsideOnline !== n(r.incomeTpLunchOutsideOnlineQty) ||
       tpEvOnline !== n(r.incomeTpEveningOnlineQty) || tpNtOnline !== n(r.incomeTpNightOnlineQty) ||
       bananaQty !== n(r.expenseBananaQty) || dahiBharQty !== n(r.expenseDahiBharQty) ||
       dahiBharRate !== n(r.expenseDahiBharRate) || otherExpense !== n(r.expenseOtherAmount) ||
@@ -652,20 +658,20 @@ export default function CashSeal() {
   const psCashQtyTotal = psBfCash + psLnCash + psEvCash + psNtCash + psRcCash;
   const psOnlineQtyTotal = psBfOnline + psLnOnline + psEvOnline + psNtOnline + psRcOnline;
 
-  const tpBfCashT = tpBfCash * TP_RATES.bf;  const tpLvCashT = tpLvCash * TP_RATES.lv;
+  const tpBfCashT = tpBfCash * TP_RATES.bf;  const tpLvCashT = tpLvCash * tpLunchRates.TP_VEG;
   const tpNvCashT = tpNvCash * tpNvRate;
-  const tpEgCashT = tpEgCash * TP_RATES.eg; const tpFsCashT = tpFsCash * TP_RATES.fs;
-  const tpCkCashT = tpCkCash * TP_RATES.ck;
+  const tpEgCashT = tpEgCash * tpLunchRates.TP_EGG; const tpFsCashT = tpFsCash * tpLunchRates.TP_FISH;
+  const tpCkCashT = tpCkCash * tpLunchRates.TP_CHICKEN; const tpOutsideCashT = tpOutsideCash * tpLunchRates.TP_OUTSIDE;
   const tpEvCashT = tpEvCash * TP_RATES.ev;  const tpNtCashT = tpNtCash * TP_RATES.nt;
-  const tpBfOnlineT = tpBfOnline * TP_RATES.bf; const tpLvOnlineT = tpLvOnline * TP_RATES.lv;
+  const tpBfOnlineT = tpBfOnline * TP_RATES.bf; const tpLvOnlineT = tpLvOnline * tpLunchRates.TP_VEG;
   const tpNvOnlineT = tpNvOnline * tpNvRate;
-  const tpEgOnlineT = tpEgOnline * TP_RATES.eg; const tpFsOnlineT = tpFsOnline * TP_RATES.fs;
-  const tpCkOnlineT = tpCkOnline * TP_RATES.ck;
+  const tpEgOnlineT = tpEgOnline * tpLunchRates.TP_EGG; const tpFsOnlineT = tpFsOnline * tpLunchRates.TP_FISH;
+  const tpCkOnlineT = tpCkOnline * tpLunchRates.TP_CHICKEN; const tpOutsideOnlineT = tpOutsideOnline * tpLunchRates.TP_OUTSIDE;
   const tpEvOnlineT = tpEvOnline * TP_RATES.ev; const tpNtOnlineT = tpNtOnline * TP_RATES.nt;
-  const tpTotalCash = tpBfCashT + tpLvCashT + tpNvCashT + tpEgCashT + tpFsCashT + tpCkCashT + tpEvCashT + tpNtCashT;
-  const tpTotalOnline = tpBfOnlineT + tpLvOnlineT + tpNvOnlineT + tpEgOnlineT + tpFsOnlineT + tpCkOnlineT + tpEvOnlineT + tpNtOnlineT;
-  const tpCashQtyTotal = tpBfCash + tpLvCash + tpNvCash + tpEgCash + tpFsCash + tpCkCash + tpEvCash + tpNtCash;
-  const tpOnlineQtyTotal = tpBfOnline + tpLvOnline + tpNvOnline + tpEgOnline + tpFsOnline + tpCkOnline + tpEvOnline + tpNtOnline;
+  const tpTotalCash = tpBfCashT + tpLvCashT + tpNvCashT + tpEgCashT + tpFsCashT + tpCkCashT + tpOutsideCashT + tpEvCashT + tpNtCashT;
+  const tpTotalOnline = tpBfOnlineT + tpLvOnlineT + tpNvOnlineT + tpEgOnlineT + tpFsOnlineT + tpCkOnlineT + tpOutsideOnlineT + tpEvOnlineT + tpNtOnlineT;
+  const tpCashQtyTotal = tpBfCash + tpLvCash + tpNvCash + tpEgCash + tpFsCash + tpCkCash + tpOutsideCash + tpEvCash + tpNtCash;
+  const tpOnlineQtyTotal = tpBfOnline + tpLvOnline + tpNvOnline + tpEgOnline + tpFsOnline + tpCkOnline + tpOutsideOnline + tpEvOnline + tpNtOnline;
 
   const totalCashIncome = psTotalCash + tpTotalCash;
   const totalOnlineIncome = psTotalOnline + tpTotalOnline;
@@ -695,11 +701,13 @@ export default function CashSeal() {
     incomeTpLunchNvRate: tpNvRate, incomeTpLunchNvCashQty: tpNvCash,
     incomeTpLunchEggCashQty: tpEgCash, incomeTpLunchFishCashQty: tpFsCash,
     incomeTpLunchChickenCashQty: tpCkCash,
+    incomeTpLunchOutsideCashQty: tpOutsideCash,
     incomeTpEveningCashQty: tpEvCash, incomeTpNightCashQty: tpNtCash,
     incomeTpBreakfastOnlineQty: tpBfOnline, incomeTpLunchVegOnlineQty: tpLvOnline,
     incomeTpLunchNvOnlineQty: tpNvOnline,
     incomeTpLunchEggOnlineQty: tpEgOnline, incomeTpLunchFishOnlineQty: tpFsOnline,
     incomeTpLunchChickenOnlineQty: tpCkOnline,
+    incomeTpLunchOutsideOnlineQty: tpOutsideOnline,
     incomeTpEveningOnlineQty: tpEvOnline, incomeTpNightOnlineQty: tpNtOnline,
     expenseBananaQty: bananaQty, expenseDahiBharQty: dahiBharQty,
     expenseDahiBharRate: dahiBharRate, expenseOtherAmount: otherExpense,
@@ -725,6 +733,7 @@ export default function CashSeal() {
   };
 
   const isPending = saveMutation.isPending || updateMutation.isPending;
+  const isSaveBlocked = isPending || !tpLunchRatesReady;
 
   const handleExportExcel = async () => {
     const ExcelJS = (await import("exceljs")).default;
@@ -842,12 +851,13 @@ export default function CashSeal() {
     addTitle("Third Party (TP)", "FF065F46");
     addHeader();
     addDataRow(1, "Breakfast",         `₹${TP_RATES.bf}`, tpBfCash, tpBfCashT, tpBfOnline, tpBfOnlineT);
-    addDataRow(2, "Lunch Veg",         `₹${TP_RATES.lv}`, tpLvCash, tpLvCashT, tpLvOnline, tpLvOnlineT);
-    addDataRow(3, "Egg Lunch",         `₹${TP_RATES.eg}`, tpEgCash, tpEgCashT, tpEgOnline, tpEgOnlineT);
-    addDataRow(4, "Fish Lunch",        `₹${TP_RATES.fs}`, tpFsCash, tpFsCashT, tpFsOnline, tpFsOnlineT);
-    addDataRow(5, "Chicken Lunch",     `₹${TP_RATES.ck}`, tpCkCash, tpCkCashT, tpCkOnline, tpCkOnlineT);
-    addDataRow(6, "Evening Snacks",    `₹${TP_RATES.ev}`, tpEvCash, tpEvCashT, tpEvOnline, tpEvOnlineT);
-    addDataRow(7, "Night",             `₹${TP_RATES.nt}`, tpNtCash, tpNtCashT, tpNtOnline, tpNtOnlineT);
+    addDataRow(2, "Lunch Veg",         `₹${tpLunchRates.TP_VEG}`, tpLvCash, tpLvCashT, tpLvOnline, tpLvOnlineT);
+    addDataRow(3, "Egg Lunch",         `₹${tpLunchRates.TP_EGG}`, tpEgCash, tpEgCashT, tpEgOnline, tpEgOnlineT);
+    addDataRow(4, "Fish Lunch",        `₹${tpLunchRates.TP_FISH}`, tpFsCash, tpFsCashT, tpFsOnline, tpFsOnlineT);
+    addDataRow(5, "Chicken Lunch",     `₹${tpLunchRates.TP_CHICKEN}`, tpCkCash, tpCkCashT, tpCkOnline, tpCkOnlineT);
+    addDataRow(6, "Outside Lunch",     `₹${tpLunchRates.TP_OUTSIDE}`, tpOutsideCash, tpOutsideCashT, tpOutsideOnline, tpOutsideOnlineT);
+    addDataRow(7, "Evening Snacks",    `₹${TP_RATES.ev}`, tpEvCash, tpEvCashT, tpEvOnline, tpEvOnlineT);
+    addDataRow(8, "Night",             `₹${TP_RATES.nt}`, tpNtCash, tpNtCashT, tpNtOnline, tpNtOnlineT);
     addTotalsRow(tpCashQtyTotal, tpTotalCash, tpOnlineQtyTotal, tpTotalOnline);
 
     ws.addRow([]);
@@ -912,12 +922,13 @@ export default function CashSeal() {
 
     const highPeriod = filterMonth === "all" ? "year" : "month";
     const highestDates = ratesReady ? highestExpenseDates(
-      filtered.map(seal => ({ date: seal.date || "", expense: calcTotals(seal, bananaRateSchedule).expense })),
+      filtered.map(seal => ({ date: seal.date || "", expense: calcTotals(seal, bananaRateSchedule, tpLunchRateSchedule).expense })),
       highPeriod,
     ) : new Set<string>();
 
     const totals = filtered.reduce((acc, s) => {
-      const t = calcTotals(s, bananaRateSchedule);
+      const t = calcTotals(s, bananaRateSchedule, tpLunchRateSchedule);
+      const tpRates = resolveTpLunchRates(String(s.date ?? "").slice(0, 10), tpLunchRateSchedule);
       const _n = (v: any) => Number(v) || 0;
       const ps = (_n(s.incomePsBreakfastCashQty) + _n(s.incomePsBreakfastOnlineQty)) * PS_RATES.bf
         + (_n(s.incomePsLunchCashQty) + _n(s.incomePsLunchOnlineQty)) * PS_RATES.ln
@@ -925,10 +936,11 @@ export default function CashSeal() {
         + (_n(s.incomePsNightCashQty) + _n(s.incomePsNightOnlineQty)) * PS_RATES.nt
         + (_n(s.incomePsRechargeCashQty) + _n(s.incomePsRechargeOnlineQty)) * _n(s.incomePsRechargeRate);
       const tp = (_n(s.incomeTpBreakfastCashQty) + _n(s.incomeTpBreakfastOnlineQty)) * TP_RATES.bf
-        + (_n(s.incomeTpLunchVegCashQty) + _n(s.incomeTpLunchVegOnlineQty)) * TP_RATES.lv
-        + (_n(s.incomeTpLunchEggCashQty) + _n(s.incomeTpLunchEggOnlineQty)) * TP_RATES.eg
-        + (_n(s.incomeTpLunchFishCashQty) + _n(s.incomeTpLunchFishOnlineQty)) * TP_RATES.fs
-        + (_n(s.incomeTpLunchChickenCashQty) + _n(s.incomeTpLunchChickenOnlineQty)) * TP_RATES.ck
+        + (_n(s.incomeTpLunchVegCashQty) + _n(s.incomeTpLunchVegOnlineQty)) * tpRates.TP_VEG
+        + (_n(s.incomeTpLunchEggCashQty) + _n(s.incomeTpLunchEggOnlineQty)) * tpRates.TP_EGG
+        + (_n(s.incomeTpLunchFishCashQty) + _n(s.incomeTpLunchFishOnlineQty)) * tpRates.TP_FISH
+        + (_n(s.incomeTpLunchChickenCashQty) + _n(s.incomeTpLunchChickenOnlineQty)) * tpRates.TP_CHICKEN
+        + (_n(s.incomeTpLunchOutsideCashQty) + _n(s.incomeTpLunchOutsideOnlineQty)) * tpRates.TP_OUTSIDE
         + (_n(s.incomeTpEveningCashQty) + _n(s.incomeTpEveningOnlineQty)) * TP_RATES.ev
         + (_n(s.incomeTpNightCashQty) + _n(s.incomeTpNightOnlineQty)) * TP_RATES.nt;
 
@@ -938,13 +950,15 @@ export default function CashSeal() {
       const psOnline = _n(s.incomePsBreakfastOnlineQty) * PS_RATES.bf + _n(s.incomePsLunchOnlineQty) * PS_RATES.ln
         + _n(s.incomePsEveningOnlineQty) * PS_RATES.ev + _n(s.incomePsNightOnlineQty) * PS_RATES.nt
         + _n(s.incomePsRechargeOnlineQty) * _n(s.incomePsRechargeRate);
-      const tpCash = _n(s.incomeTpBreakfastCashQty) * TP_RATES.bf + _n(s.incomeTpLunchVegCashQty) * TP_RATES.lv
-        + _n(s.incomeTpLunchEggCashQty) * TP_RATES.eg + _n(s.incomeTpLunchFishCashQty) * TP_RATES.fs
-        + _n(s.incomeTpLunchChickenCashQty) * TP_RATES.ck
+      const tpCash = _n(s.incomeTpBreakfastCashQty) * TP_RATES.bf + _n(s.incomeTpLunchVegCashQty) * tpRates.TP_VEG
+        + _n(s.incomeTpLunchEggCashQty) * tpRates.TP_EGG + _n(s.incomeTpLunchFishCashQty) * tpRates.TP_FISH
+        + _n(s.incomeTpLunchChickenCashQty) * tpRates.TP_CHICKEN
+        + _n(s.incomeTpLunchOutsideCashQty) * tpRates.TP_OUTSIDE
         + _n(s.incomeTpEveningCashQty) * TP_RATES.ev + _n(s.incomeTpNightCashQty) * TP_RATES.nt;
-      const tpOnline = _n(s.incomeTpBreakfastOnlineQty) * TP_RATES.bf + _n(s.incomeTpLunchVegOnlineQty) * TP_RATES.lv
-        + _n(s.incomeTpLunchEggOnlineQty) * TP_RATES.eg + _n(s.incomeTpLunchFishOnlineQty) * TP_RATES.fs
-        + _n(s.incomeTpLunchChickenOnlineQty) * TP_RATES.ck
+      const tpOnline = _n(s.incomeTpBreakfastOnlineQty) * TP_RATES.bf + _n(s.incomeTpLunchVegOnlineQty) * tpRates.TP_VEG
+        + _n(s.incomeTpLunchEggOnlineQty) * tpRates.TP_EGG + _n(s.incomeTpLunchFishOnlineQty) * tpRates.TP_FISH
+        + _n(s.incomeTpLunchChickenOnlineQty) * tpRates.TP_CHICKEN
+        + _n(s.incomeTpLunchOutsideOnlineQty) * tpRates.TP_OUTSIDE
         + _n(s.incomeTpEveningOnlineQty) * TP_RATES.ev + _n(s.incomeTpNightOnlineQty) * TP_RATES.nt;
       const legacyCash = _n(s.incomeMorningQty) * 5 + _n(s.incomeLunchQty) * 20
         + _n(s.incomeEveningQty) * 10 + _n(s.incomeNightQty) * 10
@@ -1115,14 +1129,16 @@ export default function CashSeal() {
                           + (n(seal.incomePsEveningCashQty) + n(seal.incomePsEveningOnlineQty)) * PS_RATES.ev
                           + (n(seal.incomePsNightCashQty) + n(seal.incomePsNightOnlineQty)) * PS_RATES.nt
                           + (n(seal.incomePsRechargeCashQty) + n(seal.incomePsRechargeOnlineQty)) * n(seal.incomePsRechargeRate);
+                        const tpRates = resolveTpLunchRates(String(seal.date ?? "").slice(0, 10), tpLunchRateSchedule);
                         const tpTotal = (n(seal.incomeTpBreakfastCashQty) + n(seal.incomeTpBreakfastOnlineQty)) * TP_RATES.bf
-                          + (n(seal.incomeTpLunchVegCashQty) + n(seal.incomeTpLunchVegOnlineQty)) * TP_RATES.lv
-                          + (n(seal.incomeTpLunchEggCashQty) + n(seal.incomeTpLunchEggOnlineQty)) * TP_RATES.eg
-                          + (n(seal.incomeTpLunchFishCashQty) + n(seal.incomeTpLunchFishOnlineQty)) * TP_RATES.fs
-                          + (n(seal.incomeTpLunchChickenCashQty) + n(seal.incomeTpLunchChickenOnlineQty)) * TP_RATES.ck
+                          + (n(seal.incomeTpLunchVegCashQty) + n(seal.incomeTpLunchVegOnlineQty)) * tpRates.TP_VEG
+                          + (n(seal.incomeTpLunchEggCashQty) + n(seal.incomeTpLunchEggOnlineQty)) * tpRates.TP_EGG
+                          + (n(seal.incomeTpLunchFishCashQty) + n(seal.incomeTpLunchFishOnlineQty)) * tpRates.TP_FISH
+                          + (n(seal.incomeTpLunchChickenCashQty) + n(seal.incomeTpLunchChickenOnlineQty)) * tpRates.TP_CHICKEN
+                          + (n(seal.incomeTpLunchOutsideCashQty) + n(seal.incomeTpLunchOutsideOnlineQty)) * tpRates.TP_OUTSIDE
                           + (n(seal.incomeTpEveningCashQty) + n(seal.incomeTpEveningOnlineQty)) * TP_RATES.ev
                           + (n(seal.incomeTpNightCashQty) + n(seal.incomeTpNightOnlineQty)) * TP_RATES.nt;
-                        const { income, expense, balance } = calcTotals(seal, bananaRateSchedule);
+                        const { income, expense, balance } = calcTotals(seal, bananaRateSchedule, tpLunchRateSchedule);
                         const isHighest = highestDates.has((seal.date || "").slice(0, 10));
                         const isEven = idx % 2 === 0;
                         return (
@@ -1216,7 +1232,7 @@ export default function CashSeal() {
                 {/* Mobile cards */}
                 <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-700">
                   {filtered.map((seal: any, idx: number) => {
-                    const { income, expense, balance } = calcTotals(seal, bananaRateSchedule);
+                    const { income, expense, balance } = calcTotals(seal, bananaRateSchedule, tpLunchRateSchedule);
                     const isHighest = highestDates.has((seal.date || "").slice(0, 10));
                     return (
                       <div key={seal.id} className="p-3">
@@ -1328,7 +1344,7 @@ export default function CashSeal() {
             <div className="flex flex-col gap-2 mt-4">
               <Button
                 onClick={async () => { setShowUnsavedDialog(false); await handleSave(); }}
-                disabled={isPending}
+                disabled={isSaveBlocked}
                 className="w-full bg-teal-600 hover:bg-teal-700 text-white gap-2"
                 data-testid="button-unsaved-save">
                 {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
@@ -1375,7 +1391,7 @@ export default function CashSeal() {
               <FileDown className="w-4 h-4" />
               <span className="hidden sm:inline">Excel</span>
             </Button>
-            <Button onClick={handleSave} disabled={isPending}
+            <Button onClick={handleSave} disabled={isSaveBlocked}
               className="bg-teal-600 hover:bg-teal-700 text-white gap-1.5 h-9"
               data-testid="button-save-seal">
               {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
@@ -1409,6 +1425,7 @@ export default function CashSeal() {
             />
           </div>
         </div>
+        {tpLunchRatesError && <p className="text-sm text-destructive" role="alert">Could not load third-party lunch rates. Save is disabled until rates are available.</p>}
 
         {/* ── PERMANENT STAFF ──────────────────────────────────── */}
         <div className="bg-white dark:bg-slate-800 rounded-xl border border-blue-200 dark:border-blue-800 overflow-hidden shadow-sm">
@@ -1439,7 +1456,7 @@ export default function CashSeal() {
               <UserPlus className="w-4 h-4 text-white" />
               <h2 className="text-sm font-bold text-white">Third Party</h2>
             </div>
-            <span className="text-xs text-green-100 font-medium">Rates: ₹20 / ₹35 / ₹20 / ₹20</span>
+            <span className="text-xs text-green-100 font-medium">Lunch: Veg ₹{tpLunchRates.TP_VEG} · Egg ₹{tpLunchRates.TP_EGG} · Fish ₹{tpLunchRates.TP_FISH} · Chicken ₹{tpLunchRates.TP_CHICKEN} · Outside ₹{tpLunchRates.TP_OUTSIDE}</span>
           </div>
           {(() => {
             const dow = date.getDay(); // 0=Sun,1=Mon,2=Tue,3=Wed,4=Thu,5=Fri,6=Sat
@@ -1449,10 +1466,11 @@ export default function CashSeal() {
             let no = 2;
             const tpItems: any[] = [
               { no: 1, name: "Breakfast",  fixedRate: TP_RATES.bf, color: "green", cashQty: tpBfCash, onCashQty: setTpBfCash, onlineQty: tpBfOnline, onOnlineQty: setTpBfOnline },
-              { no: ++no, name: "Lunch Veg", fixedRate: TP_RATES.lv, color: "green", cashQty: tpLvCash, onCashQty: setTpLvCash, onlineQty: tpLvOnline, onOnlineQty: setTpLvOnline },
-              { no: ++no, name: "Egg Lunch ₹45", fixedRate: TP_RATES.eg, color: "green", cashQty: tpEgCash, onCashQty: setTpEgCash, onlineQty: tpEgOnline, onOnlineQty: setTpEgOnline },
-              ...(showFish    ? [{ no: ++no, name: "Fish Lunch ₹55",    fixedRate: TP_RATES.fs, color: "green", cashQty: tpFsCash, onCashQty: setTpFsCash, onlineQty: tpFsOnline, onOnlineQty: setTpFsOnline }] : []),
-              ...(showChicken ? [{ no: ++no, name: "Chicken Lunch ₹65", fixedRate: TP_RATES.ck, color: "green", cashQty: tpCkCash, onCashQty: setTpCkCash, onlineQty: tpCkOnline, onOnlineQty: setTpCkOnline }] : []),
+              { no: ++no, name: "Lunch Veg", fixedRate: tpLunchRates.TP_VEG, color: "green", cashQty: tpLvCash, onCashQty: setTpLvCash, onlineQty: tpLvOnline, onOnlineQty: setTpLvOnline },
+              { no: ++no, name: `Egg Lunch ₹${tpLunchRates.TP_EGG}`, fixedRate: tpLunchRates.TP_EGG, color: "green", cashQty: tpEgCash, onCashQty: setTpEgCash, onlineQty: tpEgOnline, onOnlineQty: setTpEgOnline },
+              ...(showFish ? [{ no: ++no, name: `Fish Lunch ₹${tpLunchRates.TP_FISH}`, fixedRate: tpLunchRates.TP_FISH, color: "green" as const, cashQty: tpFsCash, onCashQty: setTpFsCash, onlineQty: tpFsOnline, onOnlineQty: setTpFsOnline }] : []),
+              ...(showChicken ? [{ no: ++no, name: `Chicken Lunch ₹${tpLunchRates.TP_CHICKEN}`, fixedRate: tpLunchRates.TP_CHICKEN, color: "green" as const, cashQty: tpCkCash, onCashQty: setTpCkCash, onlineQty: tpCkOnline, onOnlineQty: setTpCkOnline }] : []),
+              { no: ++no, name: `Outside Lunch ₹${tpLunchRates.TP_OUTSIDE}`, fixedRate: tpLunchRates.TP_OUTSIDE, color: "green", cashQty: tpOutsideCash, onCashQty: setTpOutsideCash, onlineQty: tpOutsideOnline, onOnlineQty: setTpOutsideOnline },
               {
                 no: ++no, name: "Lunch Non Veg", color: "green" as const,
                 cashQty: tpEgCash + tpFsCash + tpCkCash,
@@ -1655,7 +1673,7 @@ export default function CashSeal() {
         </div>
 
         {/* Bottom save button */}
-        <Button onClick={handleSave} disabled={isPending}
+        <Button onClick={handleSave} disabled={isSaveBlocked}
           className="w-full bg-teal-600 hover:bg-teal-700 text-white h-12 text-base gap-2"
           data-testid="button-save-bottom">
           {isPending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Save className="w-5 h-5" />}

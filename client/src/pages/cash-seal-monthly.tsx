@@ -2,14 +2,15 @@ import { useState } from "react";
 import { Layout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useCashSeals, useBananaRates } from "@/hooks/use-reports";
+import { useCashSeals, useBananaRates, useTpLunchRates } from "@/hooks/use-reports";
 import { ArrowLeft, Printer, Loader2, FileBarChart } from "lucide-react";
 import { useLocation } from "wouter";
 import { format, parseISO } from "date-fns";
 import { cashSealBananaSummary, filterCashSealsByPeriod } from "@/lib/cash-seal-period";
+import { resolveTpLunchRates } from "@shared/third-party-lunch-rates";
 
 const PS_RATES = { bf: 5, ln: 20, ev: 10, nt: 10 };
-const TP_RATES = { bf: 20, lv: 35, ev: 20, nt: 20 };
+const TP_RATES = { bf: 20, ev: 20, nt: 20 };
 const fmt = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const n = (v: any) => Number(v) || 0;
 
@@ -96,6 +97,7 @@ export default function CashSealMonthly({ yearly = false }: { yearly?: boolean }
 
   const { data: allSeals = [], isLoading, isError: sealsError } = useCashSeals();
   const { data: bananaRateSchedule = [], isLoading: ratesLoading, isError: ratesError } = useBananaRates();
+  const { data: tpLunchRateSchedule = [], isLoading: tpLunchRatesLoading, isError: tpLunchRatesError } = useTpLunchRates();
 
   const filtered = filterCashSealsByPeriod(allSeals as any[], selectedYear, yearly ? undefined : selectedMonth);
   const banana = cashSealBananaSummary(filtered, bananaRateSchedule);
@@ -104,6 +106,7 @@ export default function CashSealMonthly({ yearly = false }: { yearly?: boolean }
   // Aggregate PS fields
   const agg = filtered.reduce((acc, s) => {
     const psRcRate = n(s.incomePsRechargeRate);
+    const tpLunchRates = resolveTpLunchRates(String(s.date ?? "").slice(0, 10), tpLunchRateSchedule);
     return {
       psBfCash: acc.psBfCash + n(s.incomePsBreakfastCashQty),
       psBfOnline: acc.psBfOnline + n(s.incomePsBreakfastOnlineQty),
@@ -121,10 +124,16 @@ export default function CashSealMonthly({ yearly = false }: { yearly?: boolean }
       tpBfOnline: acc.tpBfOnline + n(s.incomeTpBreakfastOnlineQty),
       tpLvCash: acc.tpLvCash + n(s.incomeTpLunchVegCashQty),
       tpLvOnline: acc.tpLvOnline + n(s.incomeTpLunchVegOnlineQty),
+      tpLvCashTotal: acc.tpLvCashTotal + n(s.incomeTpLunchVegCashQty) * tpLunchRates.TP_VEG,
+      tpLvOnlineTotal: acc.tpLvOnlineTotal + n(s.incomeTpLunchVegOnlineQty) * tpLunchRates.TP_VEG,
       tpNvCash: acc.tpNvCash + n(s.incomeTpLunchEggCashQty) + n(s.incomeTpLunchFishCashQty) + n(s.incomeTpLunchChickenCashQty),
       tpNvOnline: acc.tpNvOnline + n(s.incomeTpLunchEggOnlineQty) + n(s.incomeTpLunchFishOnlineQty) + n(s.incomeTpLunchChickenOnlineQty),
-      tpNvCashTotal: acc.tpNvCashTotal + n(s.incomeTpLunchEggCashQty) * 45 + n(s.incomeTpLunchFishCashQty) * 55 + n(s.incomeTpLunchChickenCashQty) * 65,
-      tpNvOnlineTotal: acc.tpNvOnlineTotal + n(s.incomeTpLunchEggOnlineQty) * 45 + n(s.incomeTpLunchFishOnlineQty) * 55 + n(s.incomeTpLunchChickenOnlineQty) * 65,
+      tpNvCashTotal: acc.tpNvCashTotal + n(s.incomeTpLunchEggCashQty) * tpLunchRates.TP_EGG + n(s.incomeTpLunchFishCashQty) * tpLunchRates.TP_FISH + n(s.incomeTpLunchChickenCashQty) * tpLunchRates.TP_CHICKEN,
+      tpNvOnlineTotal: acc.tpNvOnlineTotal + n(s.incomeTpLunchEggOnlineQty) * tpLunchRates.TP_EGG + n(s.incomeTpLunchFishOnlineQty) * tpLunchRates.TP_FISH + n(s.incomeTpLunchChickenOnlineQty) * tpLunchRates.TP_CHICKEN,
+      tpOutsideCash: acc.tpOutsideCash + n(s.incomeTpLunchOutsideCashQty),
+      tpOutsideOnline: acc.tpOutsideOnline + n(s.incomeTpLunchOutsideOnlineQty),
+      tpOutsideCashTotal: acc.tpOutsideCashTotal + n(s.incomeTpLunchOutsideCashQty) * tpLunchRates.TP_OUTSIDE,
+      tpOutsideOnlineTotal: acc.tpOutsideOnlineTotal + n(s.incomeTpLunchOutsideOnlineQty) * tpLunchRates.TP_OUTSIDE,
       tpEvCash: acc.tpEvCash + n(s.incomeTpEveningCashQty),
       tpEvOnline: acc.tpEvOnline + n(s.incomeTpEveningOnlineQty),
       tpNtCash: acc.tpNtCash + n(s.incomeTpNightCashQty),
@@ -137,7 +146,9 @@ export default function CashSealMonthly({ yearly = false }: { yearly?: boolean }
     psEvCash: 0, psEvOnline: 0, psNtCash: 0, psNtOnline: 0,
     psRcCash: 0, psRcOnline: 0, psRcCashTotal: 0, psRcOnlineTotal: 0,
     tpBfCash: 0, tpBfOnline: 0, tpLvCash: 0, tpLvOnline: 0,
+    tpLvCashTotal: 0, tpLvOnlineTotal: 0,
     tpNvCash: 0, tpNvOnline: 0, tpNvCashTotal: 0, tpNvOnlineTotal: 0,
+    tpOutsideCash: 0, tpOutsideOnline: 0, tpOutsideCashTotal: 0, tpOutsideOnlineTotal: 0,
     tpEvCash: 0, tpEvOnline: 0, tpNtCash: 0, tpNtOnline: 0,
     expDahiBharTotal: 0, expOther: 0,
   });
@@ -152,10 +163,11 @@ export default function CashSealMonthly({ yearly = false }: { yearly?: boolean }
 
   const tpRows: AggRow[] = [
     { no: 1, name: "Breakfast", cashQty: agg.tpBfCash, cashTotal: agg.tpBfCash * TP_RATES.bf, onlineQty: agg.tpBfOnline, onlineTotal: agg.tpBfOnline * TP_RATES.bf },
-    { no: 2, name: "Lunch Veg", cashQty: agg.tpLvCash, cashTotal: agg.tpLvCash * TP_RATES.lv, onlineQty: agg.tpLvOnline, onlineTotal: agg.tpLvOnline * TP_RATES.lv },
+    { no: 2, name: "Lunch Veg", cashQty: agg.tpLvCash, cashTotal: agg.tpLvCashTotal, onlineQty: agg.tpLvOnline, onlineTotal: agg.tpLvOnlineTotal },
     { no: 3, name: "Lunch Non Veg", cashQty: agg.tpNvCash, cashTotal: agg.tpNvCashTotal, onlineQty: agg.tpNvOnline, onlineTotal: agg.tpNvOnlineTotal },
-    { no: 4, name: "Evening Snacks", cashQty: agg.tpEvCash, cashTotal: agg.tpEvCash * TP_RATES.ev, onlineQty: agg.tpEvOnline, onlineTotal: agg.tpEvOnline * TP_RATES.ev },
-    { no: 5, name: "Night", cashQty: agg.tpNtCash, cashTotal: agg.tpNtCash * TP_RATES.nt, onlineQty: agg.tpNtOnline, onlineTotal: agg.tpNtOnline * TP_RATES.nt },
+    { no: 4, name: "Outside Lunch", cashQty: agg.tpOutsideCash, cashTotal: agg.tpOutsideCashTotal, onlineQty: agg.tpOutsideOnline, onlineTotal: agg.tpOutsideOnlineTotal },
+    { no: 5, name: "Evening Snacks", cashQty: agg.tpEvCash, cashTotal: agg.tpEvCash * TP_RATES.ev, onlineQty: agg.tpEvOnline, onlineTotal: agg.tpEvOnline * TP_RATES.ev },
+    { no: 6, name: "Night", cashQty: agg.tpNtCash, cashTotal: agg.tpNtCash * TP_RATES.nt, onlineQty: agg.tpNtOnline, onlineTotal: agg.tpNtOnline * TP_RATES.nt },
   ];
 
   const psCashTotal  = psRows.reduce((s, r) => s + r.cashTotal, 0);
@@ -220,12 +232,12 @@ export default function CashSealMonthly({ yearly = false }: { yearly?: boolean }
           <div className="text-gray-500">{filtered.length} record{filtered.length !== 1 ? "s" : ""} found</div>
         </div>
 
-        {isLoading || ratesLoading ? (
+        {isLoading || ratesLoading || tpLunchRatesLoading ? (
           <div className="flex items-center justify-center py-16 print:hidden">
             <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
           </div>
-        ) : sealsError || ratesError ? (
-          <div className="text-center py-16 text-red-600" role="alert">Unable to load cash seals or banana rates. Please try again.</div>
+        ) : sealsError || ratesError || tpLunchRatesError ? (
+          <div className="text-center py-16 text-red-600" role="alert">Unable to load cash seals or rates. Please try again.</div>
         ) : filtered.length === 0 ? (
           <div className="text-center py-16 print:py-8 text-gray-400">
             <FileBarChart className="w-12 h-12 mx-auto mb-3 opacity-30" />

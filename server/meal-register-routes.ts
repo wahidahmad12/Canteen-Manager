@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   addLunch20,
   addLunchDue,
+  canteenTime,
   createCalculatedEntry,
   evaluateEntry,
   MEAL_TYPES,
@@ -16,6 +17,12 @@ import {
   type MealType,
   type TpMealCode,
 } from "../shared/meal-register";
+import {
+  isTpLunchRateCode,
+  resolveTpLunchRates,
+  TP_LUNCH_RATE_CODES,
+  type TpLunchRatePeriod,
+} from "../shared/third-party-lunch-rates";
 
 const legacyUidSchema = z.union([
   z.number().int().safe().nonnegative(),
@@ -189,8 +196,68 @@ export function registerMealRegisterRoutes(
   pool: Pool,
   requirePermission: (permission: string) => RequestHandler,
   requireAdmin: RequestHandler,
+  requireAuth: RequestHandler,
 ) {
   const permission = requirePermission("meal_register");
+  const tpLunchRateSchema = z.object({
+    effectiveFrom: dateSchema,
+    rates: z.object({
+      TP_VEG: z.number().finite().min(0).max(100000),
+      TP_EGG: z.number().finite().min(0).max(100000),
+      TP_FISH: z.number().finite().min(0).max(100000),
+      TP_CHICKEN: z.number().finite().min(0).max(100000),
+      TP_OUTSIDE: z.number().finite().min(0).max(100000),
+    }),
+  });
+  const getTpLunchRateSchedule = async (): Promise<TpLunchRatePeriod[]> => {
+    const [rows]: any = await pool.query(
+      `SELECT effective_from AS effectiveFrom, veg_rate AS veg, egg_rate AS egg,
+        fish_rate AS fish, chicken_rate AS chicken, outside_rate AS outside
+       FROM meal_register_tp_rate_history ORDER BY effective_from`,
+    );
+    return rows.map((row: any) => ({
+      effectiveFrom: mysqlDate(row.effectiveFrom),
+      rates: {
+        TP_VEG: Number(row.veg),
+        TP_EGG: Number(row.egg),
+        TP_FISH: Number(row.fish),
+        TP_CHICKEN: Number(row.chicken),
+        TP_OUTSIDE: Number(row.outside),
+      },
+    }));
+  };
+
+  app.get("/api/meal-register/tp-rates", requireAuth, async (_req, res) => {
+    try {
+      res.json(await getTpLunchRateSchedule());
+    } catch (error) {
+      console.error("GET /api/meal-register/tp-rates failed", error);
+      res.status(500).json({ message: "Could not load third-party lunch rates" });
+    }
+  });
+
+  app.put("/api/meal-register/tp-rates", requireAdmin, async (req, res) => {
+    const parsed = tpLunchRateSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Invalid third-party lunch rates" });
+    const { effectiveFrom, rates } = parsed.data;
+    if (effectiveFrom < canteenTime(new Date()).date) {
+      return res.status(400).json({ message: "Rates cannot be changed for a past date" });
+    }
+    try {
+      await pool.query(
+        `INSERT INTO meal_register_tp_rate_history
+          (effective_from, veg_rate, egg_rate, fish_rate, chicken_rate, outside_rate)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE veg_rate = VALUES(veg_rate), egg_rate = VALUES(egg_rate),
+          fish_rate = VALUES(fish_rate), chicken_rate = VALUES(chicken_rate), outside_rate = VALUES(outside_rate)`,
+        [effectiveFrom, ...TP_LUNCH_RATE_CODES.map((code) => rates[code])],
+      );
+      res.json({ ok: true });
+    } catch (error) {
+      console.error("PUT /api/meal-register/tp-rates failed", error);
+      res.status(500).json({ message: "Could not save third-party lunch rates" });
+    }
+  });
   const clientScope: RequestHandler = async (req, res, next) => {
     const requestedClient = req.session.role === "admin"
       ? req.query.clientName ?? req.body?.clientName
@@ -487,6 +554,65 @@ export function registerMealRegisterRoutes(
     }
   });
 
+  app.get("/api/meal-register/anonymous-breakfast", permission, clientScope, async (req, res) => {
+    const date = dateSchema.safeParse(req.query.date);
+    if (!date.success) return res.status(400).json({ message: "A valid date is required" });
+    try {
+      const [rows]: any = await pool.query(
+        `SELECT id, DATE_FORMAT(entry_date, '%Y-%m-%d') AS date, amount, payment_method AS paymentMethod
+         FROM meal_register_anonymous_breakfast WHERE client_name = ? AND entry_date = ? ORDER BY id DESC`,
+        [res.locals.mealRegisterClientName, date.data],
+      );
+      res.json(rows.map((row: any) => ({ ...row, amount: Number(row.amount) })));
+    } catch (error) {
+      console.error("GET /api/meal-register/anonymous-breakfast failed", error);
+      res.status(500).json({ message: "Could not load no-ID breakfast entries" });
+    }
+  });
+
+  app.post("/api/meal-register/anonymous-breakfast", permission, clientScope, async (req, res) => {
+    const parsed = z.object({
+      date: dateSchema,
+      amount: cashSchema.min(0.01),
+      paymentMethod: z.enum(["cash", "online"]),
+    }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Invalid no-ID breakfast amount" });
+    try {
+      const clientName = res.locals.mealRegisterClientName as string;
+      const [result]: any = await pool.query(
+        `INSERT INTO meal_register_anonymous_breakfast
+          (client_name, entry_date, amount, payment_method, created_by)
+         VALUES (?, ?, ?, ?, ?)`,
+        [clientName, parsed.data.date, parsed.data.amount, parsed.data.paymentMethod, req.session.userId ?? null],
+      );
+      res.status(201).json({
+        id: result.insertId,
+        date: parsed.data.date,
+        amount: parsed.data.amount,
+        paymentMethod: parsed.data.paymentMethod,
+      });
+    } catch (error) {
+      console.error("POST /api/meal-register/anonymous-breakfast failed", error);
+      res.status(500).json({ message: "Could not save no-ID breakfast amount" });
+    }
+  });
+
+  app.delete("/api/meal-register/anonymous-breakfast/:id", permission, clientScope, async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ message: "Invalid entry ID" });
+    try {
+      const [result]: any = await pool.query(
+        "DELETE FROM meal_register_anonymous_breakfast WHERE id = ? AND client_name = ?",
+        [id, res.locals.mealRegisterClientName],
+      );
+      if (!result.affectedRows) return res.status(404).json({ message: "No-ID breakfast entry not found" });
+      res.status(204).send();
+    } catch (error) {
+      console.error("DELETE /api/meal-register/anonymous-breakfast/:id failed", error);
+      res.status(500).json({ message: "Could not delete no-ID breakfast entry" });
+    }
+  });
+
   app.get("/api/meal-register/snacks", permission, clientScope, async (req, res) => {
     const date = dateSchema.safeParse(req.query.date);
     if (!date.success) return res.status(400).json({ message: "A valid date is required" });
@@ -594,6 +720,12 @@ export function registerMealRegisterRoutes(
          GROUP BY periodKey, payment_method`,
         [format, clientName, start, end],
       );
+      const [anonymousBreakfastRows]: any = await connection.query(
+        `SELECT DATE_FORMAT(entry_date, ?) AS periodKey, payment_method AS paymentMethod, SUM(amount) AS amount
+         FROM meal_register_anonymous_breakfast WHERE client_name = ? AND entry_date >= ? AND entry_date < ?
+         GROUP BY periodKey, payment_method`,
+        [format, clientName, start, end],
+      );
       const empty = () => ({ cash: 0, online: 0, unknown: 0 });
       const groups = new Map<string, { permanent: ReturnType<typeof empty>; thirdParty: ReturnType<typeof empty> }>();
       const group = (key: string) => {
@@ -616,6 +748,7 @@ export function registerMealRegisterRoutes(
       }
       for (const row of tpRows) add(group(row.periodKey).thirdParty, row.paymentMethod, Number(row.amount));
       for (const row of snackRows) add(group(row.periodKey).permanent, row.paymentMethod, Number(row.amount));
+      for (const row of anonymousBreakfastRows) add(group(row.periodKey).permanent, row.paymentMethod, Number(row.amount));
       await connection.commit();
       const toMoney = (totals: ReturnType<typeof empty>) => ({
         cash: totals.cash / 100, online: totals.online / 100, unknown: totals.unknown / 100,
@@ -787,15 +920,18 @@ export function registerMealRegisterRoutes(
     const meal = TP_MEAL_CATALOG[input.mealCode];
     const weekday = new Date(`${input.date}T00:00:00.000Z`).getUTCDay();
     if (!(meal.days as readonly number[]).includes(weekday)) return res.status(400).json({ message: "This meal is not available on the selected weekday" });
-    const total = meal.price * input.qty;
     try {
+      const unitPrice = isTpLunchRateCode(input.mealCode)
+        ? resolveTpLunchRates(input.date, await getTpLunchRateSchedule())[input.mealCode]
+        : meal.price;
+      const total = unitPrice * input.qty;
       const [result]: any = await pool.query(
         `INSERT INTO meal_register_tp_entries
           (client_name, entry_date, meal_code, qty, unit_price, total_amount, payment_method, created_by)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [clientName, input.date, meal.code, input.qty, meal.price, total, input.paymentMethod ?? null, req.session.userId ?? null],
+        [clientName, input.date, meal.code, input.qty, unitPrice, total, input.paymentMethod ?? null, req.session.userId ?? null],
       );
-      res.status(201).json({ id: result.insertId, date: input.date, mealCode: meal.code, qty: input.qty, unitPrice: meal.price, totalAmount: total, paymentMethod: input.paymentMethod ?? null });
+      res.status(201).json({ id: result.insertId, date: input.date, mealCode: meal.code, qty: input.qty, unitPrice, totalAmount: total, paymentMethod: input.paymentMethod ?? null });
     } catch (error) {
       console.error("POST /api/meal-register/tp-entries failed", error);
       res.status(500).json({ message: "Could not save third-party meal" });
@@ -877,6 +1013,7 @@ export function registerMealRegisterRoutes(
     };
     let connection: PoolConnection | undefined;
     try {
+      const rateSchedule = await getTpLunchRateSchedule();
       connection = await pool.getConnection();
       await connection.beginTransaction();
       for (const diner of diners) {
@@ -928,9 +1065,11 @@ export function registerMealRegisterRoutes(
         }
       }
       for (const day of tpDays) {
+        const dayRates = resolveTpLunchRates(day.date, rateSchedule);
         for (const legacy of day.entries) {
           const meal = TP_MEAL_CATALOG[legacy.code];
-          const total = meal.price * legacy.qty;
+          const unitPrice = isTpLunchRateCode(legacy.code) ? dayRates[legacy.code] : meal.price;
+          const total = unitPrice * legacy.qty;
           if (legacy.uid !== undefined) {
             const [existing]: any = await connection.query(
               "SELECT id FROM meal_register_tp_entries WHERE client_name = ? AND entry_date = ? AND legacy_uid = ? LIMIT 1",
@@ -945,7 +1084,7 @@ export function registerMealRegisterRoutes(
             `INSERT INTO meal_register_tp_entries
               (client_name, entry_date, meal_code, qty, unit_price, total_amount, legacy_uid, created_by)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            [clientName, day.date, legacy.code, legacy.qty, meal.price, total,
+            [clientName, day.date, legacy.code, legacy.qty, unitPrice, total,
               legacy.uid === undefined ? null : String(legacy.uid), req.session.userId ?? null],
           );
           counts.tpEntries.imported++;

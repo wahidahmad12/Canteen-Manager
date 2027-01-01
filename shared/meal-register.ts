@@ -1,3 +1,5 @@
+import { TP_LUNCH_RATE_DEFAULTS } from "./third-party-lunch-rates";
+
 export const MEAL_TYPES = ["BF", "Lunch", "Both"] as const;
 export type MealType = typeof MEAL_TYPES[number];
 
@@ -32,11 +34,11 @@ export function canteenMealVisibility(isAdmin: boolean, period: ReturnType<typeo
 export const TP_MEAL_CATALOG = {
   TP_BF: { code: "TP_BF", label: "TP Breakfast", shortLabel: "Breakfast", category: "BF", price: 20, days: [0, 1, 2, 3, 4, 5, 6], dayNote: "Daily", colorClass: "emerald" },
   TP_SNACK: { code: "TP_SNACK", label: "Evening Snacks", shortLabel: "Evening Snacks", category: "SNACK", price: 20, days: [0, 1, 2, 3, 4, 5, 6], dayNote: "Daily", colorClass: "purple" },
-  TP_VEG: { code: "TP_VEG", label: "Veg Lunch", shortLabel: "Veg", category: "LUNCH", price: 35, days: [0, 1, 2, 3, 4, 5, 6], dayNote: "Every Day", colorClass: "green" },
-  TP_EGG: { code: "TP_EGG", label: "Egg Lunch", shortLabel: "Egg", category: "LUNCH", price: 45, days: [0, 1, 2, 3, 4, 5, 6], dayNote: "Every Day", colorClass: "amber" },
-  TP_FISH: { code: "TP_FISH", label: "Fish Lunch", shortLabel: "Fish", category: "LUNCH", price: 55, days: [1, 4], dayNote: "Mon & Thu Only", colorClass: "sky" },
-  TP_CHICKEN: { code: "TP_CHICKEN", label: "Chicken Lunch", shortLabel: "Chicken", category: "LUNCH", price: 65, days: [0, 3, 5], dayNote: "Wed, Fri & Sun Only", colorClass: "rose" },
-  TP_OUTSIDE: { code: "TP_OUTSIDE", label: "Outside Lunch", shortLabel: "Outside", category: "LUNCH", price: 80, days: [0, 1, 2, 3, 4, 5, 6], dayNote: "Outside Special", colorClass: "purple" },
+  TP_VEG: { code: "TP_VEG", label: "Veg Lunch", shortLabel: "Veg", category: "LUNCH", price: TP_LUNCH_RATE_DEFAULTS.TP_VEG, days: [0, 1, 2, 3, 4, 5, 6], dayNote: "Every Day", colorClass: "green" },
+  TP_EGG: { code: "TP_EGG", label: "Egg Lunch", shortLabel: "Egg", category: "LUNCH", price: TP_LUNCH_RATE_DEFAULTS.TP_EGG, days: [0, 1, 2, 3, 4, 5, 6], dayNote: "Every Day", colorClass: "amber" },
+  TP_FISH: { code: "TP_FISH", label: "Fish Lunch", shortLabel: "Fish", category: "LUNCH", price: TP_LUNCH_RATE_DEFAULTS.TP_FISH, days: [1, 4], dayNote: "Mon & Thu Only", colorClass: "sky" },
+  TP_CHICKEN: { code: "TP_CHICKEN", label: "Chicken Lunch", shortLabel: "Chicken", category: "LUNCH", price: TP_LUNCH_RATE_DEFAULTS.TP_CHICKEN, days: [0, 3, 5], dayNote: "Wed, Fri & Sun Only", colorClass: "rose" },
+  TP_OUTSIDE: { code: "TP_OUTSIDE", label: "Outside Lunch", shortLabel: "Outside", category: "LUNCH", price: TP_LUNCH_RATE_DEFAULTS.TP_OUTSIDE, days: [0, 1, 2, 3, 4, 5, 6], dayNote: "Outside Special", colorClass: "purple" },
 } as const;
 
 export type TpMealCode = keyof typeof TP_MEAL_CATALOG;
@@ -159,9 +161,10 @@ export function matchEmployees<T extends { dinerCode: string; oldEmployeeId: str
   const raw = input.trim().toUpperCase();
   if (!raw) return [];
   const code = normalizeDinerCode(raw);
+  const suffixSearch = /^\d{3,4}$/.test(raw);
   return employees.filter((employee) => {
     const ids = [employee.dinerCode, employee.oldEmployeeId].filter(Boolean).map(normalizeDinerCode);
-    return ids.includes(code) || (/^\d{4}$/.test(raw) && ids.some((id) => id.endsWith(raw)));
+    return ids.includes(code) || (suffixSearch && ids.some((id) => id.endsWith(raw)));
   });
 }
 

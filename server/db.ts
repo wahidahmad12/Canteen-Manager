@@ -594,6 +594,18 @@ async function initPool(): Promise<void> {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       KEY idx_meal_tp_date (entry_date)
     )`,
+    `CREATE TABLE IF NOT EXISTS meal_register_tp_rate_history (
+      effective_from DATE NOT NULL PRIMARY KEY,
+      veg_rate DECIMAL(10,2) NOT NULL,
+      egg_rate DECIMAL(10,2) NOT NULL,
+      fish_rate DECIMAL(10,2) NOT NULL,
+      chicken_rate DECIMAL(10,2) NOT NULL,
+      outside_rate DECIMAL(10,2) NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `INSERT IGNORE INTO meal_register_tp_rate_history
+      (effective_from, veg_rate, egg_rate, fish_rate, chicken_rate, outside_rate)
+      VALUES ('2027-01-01', 40, 50, 60, 70, 80)`,
     `CREATE TABLE IF NOT EXISTS client_item_rate_history (
       id INT AUTO_INCREMENT PRIMARY KEY,
       client_id INT NOT NULL,
@@ -657,6 +669,22 @@ async function initPool(): Promise<void> {
       } catch (error: any) {
         if (error?.code !== "ER_DUP_FIELDNAME") throw error;
       }
+      for (const [column, definition] of [
+        ["income_tp_lunch_outside_cash_qty", "DECIMAL(10,2) NOT NULL DEFAULT 0"],
+        ["income_tp_lunch_outside_online_qty", "DECIMAL(10,2) NOT NULL DEFAULT 0"],
+      ]) {
+        const [columns]: any = await pool.query(
+          "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cash_seals' AND COLUMN_NAME = ?",
+          [column],
+        );
+        if (!columns.length) {
+          try {
+            await pool.execute(`ALTER TABLE cash_seals ADD COLUMN ${column} ${definition}`);
+          } catch (error: any) {
+            if (error?.code !== "ER_DUP_FIELDNAME") throw error;
+          }
+        }
+      }
     }
   }
   await pool.execute(`CREATE TABLE IF NOT EXISTS meal_register_payment_transactions (
@@ -682,6 +710,16 @@ async function initPool(): Promise<void> {
     created_by INT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uq_meal_snack_day_diner (client_name, entry_date, diner_code, snack_type)
+  )`);
+  await pool.execute(`CREATE TABLE IF NOT EXISTS meal_register_anonymous_breakfast (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    client_name VARCHAR(255) NOT NULL,
+    entry_date DATE NOT NULL,
+    amount DECIMAL(10,2) NOT NULL,
+    payment_method VARCHAR(10) NOT NULL,
+    created_by INT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_meal_anonymous_breakfast_date (client_name, entry_date)
   )`);
   await pool.execute(`CREATE TABLE IF NOT EXISTS daily_entry_locks (
     form_name VARCHAR(80) NOT NULL,

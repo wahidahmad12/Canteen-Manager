@@ -21,6 +21,7 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import PaymentOutTab from "@/components/payment-out-tab";
 import { copyPurchaseInvoiceItems } from "@/lib/purchase-invoice-copy";
+import { findLastPurchasePrice } from "@/lib/purchase-invoice-pricing";
 import { lastPurchaseInvoiceId, searchPurchaseInvoices, type PurchaseInvoiceSummary } from "@/lib/purchase-invoice-search";
 
 // ── Qty Calculator ─────────────────────────────────────────────────────────────
@@ -207,7 +208,7 @@ export default function PurchaseInvoice() {
   const createVendorMutation = useCreateVendor();
   const { data: purchaseRequests } = usePurchaseRequests();
   const { data: lastPrices } = useLastPurchasePrices();
-  const { data: purchaseItemMaster } = useItemMaster("purchase");
+  const { data: purchaseItemMaster, isFetched: purchaseItemMasterFetched } = useItemMaster("purchase");
   const { data: nextDjNo } = useNextDjInvoiceNo();
   const addPaymentMutation = useAddPurchaseInvoicePayment();
   const applyAdvanceMutation = useApplyVendorAdvance();
@@ -379,10 +380,36 @@ export default function PurchaseInvoice() {
 
   const applyLastPrice = (item: InvoiceItem): InvoiceItem => {
     if (!lastPrices || item.unitPrice > 0) return item;
-    const match = lastPrices.find(p => p.itemName.toLowerCase() === item.itemName.toLowerCase());
+    const match = findLastPurchasePrice(lastPrices, item.itemName);
     if (match) return recalcItem({ ...item, unitPrice: match.unitPrice, gstRate: match.gstRate });
     return item;
   };
+
+  useEffect(() => {
+    if (!lastPrices || !purchaseItemMasterFetched || editId) return;
+    setItems(current => {
+      let changed = false;
+      const next = current.map(item => {
+        if (item.unitPrice > 0 || item.lastEdited || !item.itemName.trim()) return item;
+        const lastPrice = findLastPurchasePrice(lastPrices, item.itemName);
+        if (!lastPrice || lastPrice.unitPrice <= 0) return item;
+        const master = purchaseItemMaster?.find(
+          (entry: any) => entry.itemName.trim().toLocaleLowerCase() === item.itemName.trim().toLocaleLowerCase(),
+        );
+        const masterRate = Number(master?.rate) || 0;
+        const updated = {
+          ...item,
+          unitPrice: masterRate > 0 ? masterRate : lastPrice.unitPrice,
+          gstRate: item.gstRate || lastPrice.gstRate || Number(master?.gstPercent) || 0,
+          uom: item.uom || lastPrice.uom || master?.uom || item.uom,
+          lastEdited: "unitPrice" as const,
+        };
+        changed = true;
+        return recalcItem(updated);
+      });
+      return changed ? next : current;
+    });
+  }, [lastPrices, purchaseItemMaster, purchaseItemMasterFetched, editId]);
 
   const addItem = () =>
     setItems([...items, { itemName: "", uom: "Kg", qty: 0, unitPrice: 0, totalPrice: 0, gstRate: 0, gstAmount: 0, netAmount: 0 }]);
@@ -398,13 +425,13 @@ export default function PurchaseInvoice() {
     if (field === "unitPrice") newItems[index].lastEdited = "unitPrice";
     else if (field === "netAmount") newItems[index].lastEdited = "netAmount";
     if (field === "itemName") {
-      const nameVal = String(value).toLowerCase();
+      const nameVal = String(value).trim().toLocaleLowerCase();
       if (lastPrices) {
-        const match = lastPrices.find(p => p.itemName.toLowerCase() === nameVal);
+        const match = findLastPurchasePrice(lastPrices, String(value));
         if (match) { newItems[index].unitPrice = match.unitPrice; newItems[index].gstRate = match.gstRate; newItems[index].lastEdited = "unitPrice"; }
       }
       if (purchaseItemMaster) {
-        const masterMatch = purchaseItemMaster.find((p: any) => p.itemName.toLowerCase() === nameVal);
+        const masterMatch = purchaseItemMaster.find((p: any) => p.itemName.trim().toLocaleLowerCase() === nameVal.trim());
         if (masterMatch) {
           // Item Master rate wins — auto-fill unit price (user can still change it)
           const masterRate = Number(masterMatch.rate) || 0;
@@ -876,6 +903,11 @@ export default function PurchaseInvoice() {
                       </td>
                       <td className="py-2 px-2">
                         <Input type="number" value={item.unitPrice || ""} onChange={(e) => updateItem(index, "unitPrice", Number(e.target.value) || 0)} className="h-8 text-right" />
+                        {findLastPurchasePrice(lastPrices, item.itemName) && (
+                          <div className="mt-0.5 text-[10px] text-muted-foreground text-right">
+                            Last purchase: ₹{findLastPurchasePrice(lastPrices, item.itemName)?.unitPrice}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2 px-2 text-right font-mono text-xs text-muted-foreground">{item.totalPrice.toFixed(2)}</td>
                       <td className="py-2 px-2">
@@ -983,6 +1015,11 @@ export default function PurchaseInvoice() {
                     <div>
                       <Label className="text-xs text-muted-foreground">Unit Price</Label>
                       <Input type="number" value={item.unitPrice || ""} onChange={(e) => updateItem(index, "unitPrice", Number(e.target.value) || 0)} className="h-9 text-right mt-1" />
+                      {findLastPurchasePrice(lastPrices, item.itemName) && (
+                        <div className="mt-0.5 text-[10px] text-muted-foreground text-right">
+                          Last purchase: ₹{findLastPurchasePrice(lastPrices, item.itemName)?.unitPrice}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-2">

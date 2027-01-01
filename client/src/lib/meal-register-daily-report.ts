@@ -4,6 +4,7 @@ import { calculatePaymentTotals, type PaymentMethod, type PaymentTransaction } f
 
 type MealRecord = MealEntry & { payments?: PaymentTransaction[] };
 type SnackRecord = { dinerCode: string; dinerName: string; snackType: SnackType; amount: number; paymentMethod: PaymentMethod };
+type AnonymousBreakfastRecord = { amount: number; paymentMethod: PaymentMethod };
 type ThirdPartyRecord = { mealCode: TpMealCode; qty: number; unitPrice: number; totalAmount: number; paymentMethod: PaymentMethod | null };
 type Cell = string | number;
 type Column = { label: string; width: number; numeric?: boolean; integer?: boolean };
@@ -13,7 +14,7 @@ export type DailyReport = { title: string; client: string; date: string; section
 const column = (label: string, width: number, numeric = false): Column => ({ label, width, numeric, integer: label === "#" || label.endsWith("Qty") });
 const total = (values: number[]) => Math.round(values.reduce((sum, value) => sum + value, 0) * 100) / 100;
 
-export function makeDailyCanteenReport(client: string, date: string, entries: MealRecord[], snacks: SnackRecord[], thirdParty: ThirdPartyRecord[]): DailyReport {
+export function makeDailyCanteenReport(client: string, date: string, entries: MealRecord[], snacks: SnackRecord[], thirdParty: ThirdPartyRecord[], anonymousBreakfast: AnonymousBreakfastRecord[] = []): DailyReport {
   const mealRows = entries.slice().reverse().map((entry, index) => {
     const ev = evaluateEntry(entry);
     const payments = calculatePaymentTotals([{ net: ev.netPaid, payments: entry.payments ?? [] }]);
@@ -28,6 +29,10 @@ export function makeDailyCanteenReport(client: string, date: string, entries: Me
     entry.paymentMethod === "online" ? Number(entry.amount) : 0, 0,
     entry.snackType === "night" && eveningDiners.has(entry.dinerCode) ? "Evening also taken" : "",
   ]);
+  const anonymousBreakfastRows = anonymousBreakfast.slice().reverse().map((entry, index) => [
+    index + 1, Number(entry.amount), entry.paymentMethod === "cash" ? Number(entry.amount) : 0,
+    entry.paymentMethod === "online" ? Number(entry.amount) : 0, 0,
+  ]);
   const thirdPartyRows = thirdParty.slice().reverse().map((entry, index) => {
     const amount = Number(entry.totalAmount);
     const payments = calculatePaymentTotals([{ net: amount, payments: [{ paymentMethod: entry.paymentMethod, amount }] }]);
@@ -37,6 +42,7 @@ export function makeDailyCanteenReport(client: string, date: string, entries: Me
   const permanentPayments = calculatePaymentTotals([
     ...entries.map((entry) => ({ net: evaluateEntry(entry).netPaid, payments: entry.payments ?? [] })),
     ...snacks.map((entry) => ({ net: Number(entry.amount), payments: [{ paymentMethod: entry.paymentMethod, amount: Number(entry.amount) }] })),
+    ...anonymousBreakfast.map((entry) => ({ net: Number(entry.amount), payments: [{ paymentMethod: entry.paymentMethod, amount: Number(entry.amount) }] })),
   ]);
   const tpPayments = calculatePaymentTotals(thirdParty.map((entry) => ({
     net: Number(entry.totalAmount), payments: [{ paymentMethod: entry.paymentMethod, amount: Number(entry.totalAmount) }],
@@ -59,6 +65,7 @@ export function makeDailyCanteenReport(client: string, date: string, entries: Me
     const permanentCount = permanentMeals.length + permanentSnacks.length;
     const permanentAmount = total([
       ...permanentMeals.map((entry) => kind === "Breakfast" ? evaluateEntry(entry).bfPaidAmt : evaluateEntry(entry).lunchPaidAmt),
+      ...(kind === "Breakfast" ? anonymousBreakfast.map((entry) => Number(entry.amount)) : []),
       ...permanentSnacks.map((entry) => Number(entry.amount)),
     ]);
     const tpCount = tp.reduce((sum, entry) => sum + Number(entry.qty), 0);
@@ -94,6 +101,10 @@ export function makeDailyCanteenReport(client: string, date: string, entries: Me
         column("#", 6, true), column("Meal", 24), column("Qty", 10, true), column("Rate", 12, true),
         column("Net", 14, true), column("Cash", 14, true), column("Online", 14, true), column("Unknown", 14, true),
       ], rows: thirdPartyRows },
+      { title: "Breakfast without Employee ID", columns: [
+        column("#", 6, true), column("Amount", 14, true), column("Cash", 14, true),
+        column("Online", 14, true), column("Unknown", 14, true),
+      ], rows: anonymousBreakfastRows },
     ],
   };
 }
