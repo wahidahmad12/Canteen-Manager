@@ -1009,7 +1009,11 @@ function OvertimeTab({ clientName, clientAddress, officeAddress, employees, empM
     }
   };
 
-  const filtered = useMemo(() => filterByMonth(overtime, filterMonth, filterYear), [overtime, filterMonth, filterYear]);
+  // Registers run oldest date first (the API returns newest first)
+  const filtered = useMemo(
+    () => [...filterByMonth(overtime, filterMonth, filterYear)].sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id - b.id),
+    [overtime, filterMonth, filterYear],
+  );
 
   const handlePrint = () => {
     const printWin = window.open("", "_blank");
