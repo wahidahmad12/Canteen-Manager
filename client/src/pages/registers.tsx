@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { createContext, useContext, useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Layout } from "@/components/layout";
 import { apiRequest } from "@/lib/queryClient";
@@ -65,6 +65,17 @@ function filterByMonth(records: any[] | undefined, month: string, year: string):
     if (y) return d.getFullYear() === y;
     return true;
   });
+}
+
+// null = no employee search active
+const EmployeeMatchContext = createContext<Set<number> | null>(null);
+
+function useRegisterRows(records: any[] | undefined, month: string, year: string): any[] {
+  const matches = useContext(EmployeeMatchContext);
+  return useMemo(() => {
+    const rows = filterByMonth(records, month, year);
+    return matches ? rows.filter((r: any) => matches.has(r.employeeId)) : rows;
+  }, [records, month, year, matches]);
 }
 
 function useEmployees(clientName: string) {
@@ -168,7 +179,7 @@ function FinesTab({ clientName, clientAddress, officeAddress, employees, empMap,
     }
   };
 
-  const filtered = useMemo(() => filterByMonth(fines, filterMonth, filterYear), [fines, filterMonth, filterYear]);
+  const filtered = useRegisterRows(fines, filterMonth, filterYear);
 
   const handlePrint = () => {
     const printWin = window.open("", "_blank");
@@ -533,7 +544,7 @@ function AdvancesTab({ clientName, clientAddress, officeAddress, employees, empM
     }
   };
 
-  const filtered = useMemo(() => filterByMonth(advances, filterMonth, filterYear), [advances, filterMonth, filterYear]);
+  const filtered = useRegisterRows(advances, filterMonth, filterYear);
 
   const handlePrint = () => {
     const printWin = window.open("", "_blank");
@@ -1010,9 +1021,10 @@ function OvertimeTab({ clientName, clientAddress, officeAddress, employees, empM
   };
 
   // Registers run oldest date first (the API returns newest first)
+  const matched = useRegisterRows(overtime, filterMonth, filterYear);
   const filtered = useMemo(
-    () => [...filterByMonth(overtime, filterMonth, filterYear)].sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id - b.id),
-    [overtime, filterMonth, filterYear],
+    () => [...matched].sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id - b.id),
+    [matched],
   );
 
   const handlePrint = () => {
@@ -1450,7 +1462,7 @@ function DamageTab({ clientName, clientAddress, officeAddress, employees, empMap
     }
   };
 
-  const filtered = useMemo(() => filterByMonth(deductions, filterMonth, filterYear), [deductions, filterMonth, filterYear]);
+  const filtered = useRegisterRows(deductions, filterMonth, filterYear);
 
   const handlePrint = () => {
     const printWin = window.open("", "_blank");
@@ -1751,6 +1763,17 @@ export default function RegistersPage() {
     return map;
   }, [employees]);
 
+  const [employeeSearch, setEmployeeSearch] = useState("");
+  const employeeMatches = useMemo(() => {
+    const q = employeeSearch.trim().toLowerCase();
+    if (!q) return null;
+    return new Set<number>(
+      (employees || [])
+        .filter((e: any) => [e.name, e.employeeCode].some(v => String(v ?? "").toLowerCase().includes(q)))
+        .map((e: any) => e.id),
+    );
+  }, [employees, employeeSearch]);
+
   return (
     <Layout>
       <div className="space-y-6">
@@ -1763,7 +1786,7 @@ export default function RegistersPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-end">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 items-end">
           <div>
             <Label className="text-xs font-medium text-muted-foreground mb-1 block">Client Name</Label>
             <Select value={selectedClient} onValueChange={setSelectedClient}>
@@ -1803,11 +1826,21 @@ export default function RegistersPage() {
             />
           </div>
           <div>
+            <Label className="text-xs font-medium text-muted-foreground mb-1 block">Search Employee</Label>
+            <Input
+              type="search"
+              placeholder="Name ya Employee ID"
+              value={employeeSearch}
+              onChange={(e) => setEmployeeSearch(e.target.value)}
+              data-testid="input-search-employee"
+            />
+          </div>
+          <div>
             <Button
               variant="outline"
               size="sm"
               className="w-full"
-              onClick={() => { setFilterMonth("all"); setFilterYear(""); }}
+              onClick={() => { setFilterMonth("all"); setFilterYear(""); setEmployeeSearch(""); }}
               data-testid="button-clear-filter"
             >
               Clear Filter
@@ -1823,6 +1856,7 @@ export default function RegistersPage() {
             </CardContent>
           </Card>
         ) : (
+          <EmployeeMatchContext.Provider value={employeeMatches}>
           <Tabs defaultValue="fines" className="space-y-4">
             <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 h-auto rounded-xl p-1" data-testid="tabs-registers">
               <TabsTrigger value="fines" className="text-xs sm:text-sm py-2.5 px-2 sm:px-3 rounded-lg gap-1.5 min-h-[44px]" data-testid="tab-fines">
@@ -1856,6 +1890,7 @@ export default function RegistersPage() {
               <DamageTab clientName={selectedClient} clientAddress={clientAddress} officeAddress={officeAddress || ""} employees={employees || []} empMap={empMap} filterMonth={filterMonth} filterYear={filterYear} />
             </TabsContent>
           </Tabs>
+          </EmployeeMatchContext.Provider>
         )}
       </div>
     </Layout>
