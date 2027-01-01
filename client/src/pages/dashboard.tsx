@@ -6,9 +6,10 @@ import { useToast } from "@/hooks/use-toast";
 import { Plus, Loader2, FileText, ArrowRight, Calculator, ClipboardList, UtensilsCrossed, ShoppingCart, Trash2, Check, CheckCircle2, FileDown, Pencil, Copy, Receipt, BarChart3, IndianRupee, TrendingUp, TrendingDown, Wallet, CreditCard, DollarSign, Store, FileSpreadsheet, Search, X, ScanLine, AlertTriangle } from "lucide-react";
 import GroceryScanTab from "@/components/grocery-scan-tab";
 import { SiWhatsapp } from "react-icons/si";
-import { useReports, useDeleteReport, useInventories, useDeleteInventory, useCashSeals, useSavedMenus, useDeleteSavedMenu, usePurchaseRequests, useDeletePurchaseRequest, useUpdatePurchaseRequest, useCurrentUser, usePurchaseInvoices, useDeletePurchaseInvoice, useBananaRates } from "@/hooks/use-reports";
+import { useReports, useDeleteReport, useInventories, useDeleteInventory, useCashSeals, useSavedMenus, useDeleteSavedMenu, usePurchaseRequests, useDeletePurchaseRequest, useUpdatePurchaseRequest, useCurrentUser, usePurchaseInvoices, useDeletePurchaseInvoice, useBananaRates, useTpLunchRates } from "@/hooks/use-reports";
 import { format } from "date-fns";
 import { bananaRateForDate } from "@shared/banana-rate";
+import { resolveTpLunchRates } from "@shared/third-party-lunch-rates";
 
 function buildPrWhatsAppUrl(pr: any): string {
   const code = pr?.prCode || (pr?.serialNumber ? `#${pr.serialNumber}` : '');
@@ -98,6 +99,7 @@ export default function Dashboard() {
   const { data: inventories, isLoading: invLoading } = useInventories({ enabled: hasInventory });
   const { data: cashSeals, isLoading: csLoading } = useCashSeals({ enabled: hasCashSeal });
   const { data: bananaRateSchedule = [] } = useBananaRates();
+  const { data: tpLunchRateSchedule = [] } = useTpLunchRates();
   const { data: savedMenus, isLoading: menusLoading } = useSavedMenus({ enabled: hasMenu });
   const { data: purchaseRequests, isLoading: prLoading } = usePurchaseRequests({ enabled: hasPurchaseRequest });
   const { data: purchaseInvoices, isLoading: piLoading } = usePurchaseInvoices({ enabled: hasPurchaseInvoice });
@@ -250,10 +252,31 @@ export default function Dashboard() {
     new Date(b.date).getTime() - new Date(a.date).getTime()
   ) : [];
 
+  const tpIncomeOf = (seal: any) => {
+    const rates = resolveTpLunchRates(String(seal.date ?? "").slice(0, 10), tpLunchRateSchedule);
+    const n = (v: any) => Number(v) || 0;
+    return n(seal.incomeTpBreakfastCashQty) * 20
+      + n(seal.incomeTpLunchVegCashQty) * rates.TP_VEG
+      + n(seal.incomeTpLunchNvRate) * n(seal.incomeTpLunchNvCashQty)
+      + n(seal.incomeTpLunchEggCashQty) * rates.TP_EGG
+      + n(seal.incomeTpLunchFishCashQty) * rates.TP_FISH
+      + n(seal.incomeTpLunchChickenCashQty) * rates.TP_CHICKEN
+      + n(seal.incomeTpLunchOutsideCashQty) * rates.TP_OUTSIDE
+      + n(seal.incomeTpEveningCashQty) * 20 + n(seal.incomeTpNightCashQty) * 20
+      + n(seal.incomeTpBreakfastOnlineQty) * 20
+      + n(seal.incomeTpLunchVegOnlineQty) * rates.TP_VEG
+      + n(seal.incomeTpLunchNvRate) * n(seal.incomeTpLunchNvOnlineQty)
+      + n(seal.incomeTpLunchEggOnlineQty) * rates.TP_EGG
+      + n(seal.incomeTpLunchFishOnlineQty) * rates.TP_FISH
+      + n(seal.incomeTpLunchChickenOnlineQty) * rates.TP_CHICKEN
+      + n(seal.incomeTpLunchOutsideOnlineQty) * rates.TP_OUTSIDE
+      + n(seal.incomeTpEveningOnlineQty) * 20 + n(seal.incomeTpNightOnlineQty) * 20;
+  };
+
   const sealIncomeOf = (seal: any) => {
     const n = (v: any) => Number(v) || 0;
     const psIncome = n(seal.incomePsBreakfastCashQty)*5 + n(seal.incomePsLunchCashQty)*20 + n(seal.incomePsEveningCashQty)*10 + n(seal.incomePsNightCashQty)*10 + n(seal.incomePsRechargeRate)*n(seal.incomePsRechargeCashQty) + n(seal.incomePsBreakfastOnlineQty)*5 + n(seal.incomePsLunchOnlineQty)*20 + n(seal.incomePsEveningOnlineQty)*10 + n(seal.incomePsNightOnlineQty)*10 + n(seal.incomePsRechargeRate)*n(seal.incomePsRechargeOnlineQty);
-    const tpIncome = n(seal.incomeTpBreakfastCashQty)*20 + n(seal.incomeTpLunchVegCashQty)*35 + n(seal.incomeTpLunchNvRate)*n(seal.incomeTpLunchNvCashQty) + n(seal.incomeTpEveningCashQty)*20 + n(seal.incomeTpNightCashQty)*20 + n(seal.incomeTpBreakfastOnlineQty)*20 + n(seal.incomeTpLunchVegOnlineQty)*35 + n(seal.incomeTpLunchNvRate)*n(seal.incomeTpLunchNvOnlineQty) + n(seal.incomeTpEveningOnlineQty)*20 + n(seal.incomeTpNightOnlineQty)*20;
+    const tpIncome = tpIncomeOf(seal);
     const legacyIncome = n(seal.incomeMorningQty)*5 + n(seal.incomeLunchQty)*20 + n(seal.incomeEveningQty)*10 + n(seal.incomeNightQty)*10 + n(seal.incomeNonVegRate)*n(seal.incomeNonVegQty) + n(seal.incomeVegRate)*n(seal.incomeVegQty) + n(seal.incomeMorningCashRate)*n(seal.incomeMorningCashQty) + n(seal.incomeEveningCashRate)*n(seal.incomeEveningCashQty) + n(seal.incomeOnlineBreakfastQty)*5 + n(seal.incomeOnlineLunchQty)*20 + n(seal.incomeOnlineEveningSnacksQty)*10 + n(seal.incomeOnlineNightQty)*10;
     return psIncome + tpIncome + legacyIncome;
   };
@@ -887,7 +910,7 @@ export default function Dashboard() {
                   const n = (v: any) => Number(v) || 0;
                   const totals = filteredCashSeals.reduce((acc: any, seal: any) => {
                     const psIncome = n(seal.incomePsBreakfastCashQty)*5 + n(seal.incomePsLunchCashQty)*20 + n(seal.incomePsEveningCashQty)*10 + n(seal.incomePsNightCashQty)*10 + n(seal.incomePsRechargeRate)*n(seal.incomePsRechargeCashQty) + n(seal.incomePsBreakfastOnlineQty)*5 + n(seal.incomePsLunchOnlineQty)*20 + n(seal.incomePsEveningOnlineQty)*10 + n(seal.incomePsNightOnlineQty)*10 + n(seal.incomePsRechargeRate)*n(seal.incomePsRechargeOnlineQty);
-                    const tpIncome = n(seal.incomeTpBreakfastCashQty)*20 + n(seal.incomeTpLunchVegCashQty)*35 + n(seal.incomeTpLunchNvRate)*n(seal.incomeTpLunchNvCashQty) + n(seal.incomeTpEveningCashQty)*20 + n(seal.incomeTpNightCashQty)*20 + n(seal.incomeTpBreakfastOnlineQty)*20 + n(seal.incomeTpLunchVegOnlineQty)*35 + n(seal.incomeTpLunchNvRate)*n(seal.incomeTpLunchNvOnlineQty) + n(seal.incomeTpEveningOnlineQty)*20 + n(seal.incomeTpNightOnlineQty)*20;
+                    const tpIncome = tpIncomeOf(seal);
                     const legacyIncome = n(seal.incomeMorningQty)*5 + n(seal.incomeLunchQty)*20 + n(seal.incomeEveningQty)*10 + n(seal.incomeNightQty)*10 + n(seal.incomeNonVegRate)*n(seal.incomeNonVegQty) + n(seal.incomeVegRate)*n(seal.incomeVegQty) + n(seal.incomeMorningCashRate)*n(seal.incomeMorningCashQty) + n(seal.incomeEveningCashRate)*n(seal.incomeEveningCashQty) + n(seal.incomeOnlineBreakfastQty)*5 + n(seal.incomeOnlineLunchQty)*20 + n(seal.incomeOnlineEveningSnacksQty)*10 + n(seal.incomeOnlineNightQty)*10;
                     const income = psIncome + tpIncome + legacyIncome;
                     const expense = (n(seal.expenseBananaQty) * bananaRateForDate(seal.date, bananaRateSchedule)) + (n(seal.expenseDahiBharQty) * n(seal.expenseDahiBharRate)) + n(seal.expenseOtherAmount);
@@ -927,7 +950,7 @@ export default function Dashboard() {
                     {filteredCashSeals.map((seal: any) => {
                       const n = (v: any) => Number(v) || 0;
                       const psIncome = n(seal.incomePsBreakfastCashQty)*5 + n(seal.incomePsLunchCashQty)*20 + n(seal.incomePsEveningCashQty)*10 + n(seal.incomePsNightCashQty)*10 + n(seal.incomePsRechargeRate)*n(seal.incomePsRechargeCashQty) + n(seal.incomePsBreakfastOnlineQty)*5 + n(seal.incomePsLunchOnlineQty)*20 + n(seal.incomePsEveningOnlineQty)*10 + n(seal.incomePsNightOnlineQty)*10 + n(seal.incomePsRechargeRate)*n(seal.incomePsRechargeOnlineQty);
-                      const tpIncome = n(seal.incomeTpBreakfastCashQty)*20 + n(seal.incomeTpLunchVegCashQty)*35 + n(seal.incomeTpLunchNvRate)*n(seal.incomeTpLunchNvCashQty) + n(seal.incomeTpEveningCashQty)*20 + n(seal.incomeTpNightCashQty)*20 + n(seal.incomeTpBreakfastOnlineQty)*20 + n(seal.incomeTpLunchVegOnlineQty)*35 + n(seal.incomeTpLunchNvRate)*n(seal.incomeTpLunchNvOnlineQty) + n(seal.incomeTpEveningOnlineQty)*20 + n(seal.incomeTpNightOnlineQty)*20;
+                      const tpIncome = tpIncomeOf(seal);
                       const legacyIncome = n(seal.incomeMorningQty)*5 + n(seal.incomeLunchQty)*20 + n(seal.incomeEveningQty)*10 + n(seal.incomeNightQty)*10 + n(seal.incomeNonVegRate)*n(seal.incomeNonVegQty) + n(seal.incomeVegRate)*n(seal.incomeVegQty) + n(seal.incomeMorningCashRate)*n(seal.incomeMorningCashQty) + n(seal.incomeEveningCashRate)*n(seal.incomeEveningCashQty) + n(seal.incomeOnlineBreakfastQty)*5 + n(seal.incomeOnlineLunchQty)*20 + n(seal.incomeOnlineEveningSnacksQty)*10 + n(seal.incomeOnlineNightQty)*10;
                       const income = psIncome + tpIncome + legacyIncome;
                       const expense = (n(seal.expenseBananaQty) * bananaRateForDate(seal.date, bananaRateSchedule)) + (n(seal.expenseDahiBharQty) * n(seal.expenseDahiBharRate)) + n(seal.expenseOtherAmount);
@@ -989,7 +1012,7 @@ export default function Dashboard() {
                         {filteredCashSeals.map((seal: any) => {
                           const n = (v: any) => Number(v) || 0;
                           const psIncome = n(seal.incomePsBreakfastCashQty)*5 + n(seal.incomePsLunchCashQty)*20 + n(seal.incomePsEveningCashQty)*10 + n(seal.incomePsNightCashQty)*10 + n(seal.incomePsRechargeRate)*n(seal.incomePsRechargeCashQty) + n(seal.incomePsBreakfastOnlineQty)*5 + n(seal.incomePsLunchOnlineQty)*20 + n(seal.incomePsEveningOnlineQty)*10 + n(seal.incomePsNightOnlineQty)*10 + n(seal.incomePsRechargeRate)*n(seal.incomePsRechargeOnlineQty);
-                          const tpIncome = n(seal.incomeTpBreakfastCashQty)*20 + n(seal.incomeTpLunchVegCashQty)*35 + n(seal.incomeTpLunchNvRate)*n(seal.incomeTpLunchNvCashQty) + n(seal.incomeTpEveningCashQty)*20 + n(seal.incomeTpNightCashQty)*20 + n(seal.incomeTpBreakfastOnlineQty)*20 + n(seal.incomeTpLunchVegOnlineQty)*35 + n(seal.incomeTpLunchNvRate)*n(seal.incomeTpLunchNvOnlineQty) + n(seal.incomeTpEveningOnlineQty)*20 + n(seal.incomeTpNightOnlineQty)*20;
+                          const tpIncome = tpIncomeOf(seal);
                           const legacyIncome = n(seal.incomeMorningQty)*5 + n(seal.incomeLunchQty)*20 + n(seal.incomeEveningQty)*10 + n(seal.incomeNightQty)*10 + n(seal.incomeNonVegRate)*n(seal.incomeNonVegQty) + n(seal.incomeVegRate)*n(seal.incomeVegQty) + n(seal.incomeMorningCashRate)*n(seal.incomeMorningCashQty) + n(seal.incomeEveningCashRate)*n(seal.incomeEveningCashQty) + n(seal.incomeOnlineBreakfastQty)*5 + n(seal.incomeOnlineLunchQty)*20 + n(seal.incomeOnlineEveningSnacksQty)*10 + n(seal.incomeOnlineNightQty)*10;
                           const income = psIncome + tpIncome + legacyIncome;
                           const expense = (n(seal.expenseBananaQty) * bananaRateForDate(seal.date, bananaRateSchedule)) + (n(seal.expenseDahiBharQty) * n(seal.expenseDahiBharRate)) + n(seal.expenseOtherAmount);

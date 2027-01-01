@@ -782,6 +782,7 @@ export class DatabaseStorage implements IStorage {
           incomeTpLunchEggCashQty: data.incomeTpLunchEggCashQty?.toString() || "0",
           incomeTpLunchFishCashQty: data.incomeTpLunchFishCashQty?.toString() || "0",
           incomeTpLunchChickenCashQty: data.incomeTpLunchChickenCashQty?.toString() || "0",
+          incomeTpLunchOutsideCashQty: data.incomeTpLunchOutsideCashQty?.toString() || "0",
           incomeTpEveningCashQty: data.incomeTpEveningCashQty?.toString() || "0",
           incomeTpNightCashQty: data.incomeTpNightCashQty?.toString() || "0",
           incomeTpBreakfastOnlineQty: data.incomeTpBreakfastOnlineQty?.toString() || "0",
@@ -790,6 +791,7 @@ export class DatabaseStorage implements IStorage {
           incomeTpLunchEggOnlineQty: data.incomeTpLunchEggOnlineQty?.toString() || "0",
           incomeTpLunchFishOnlineQty: data.incomeTpLunchFishOnlineQty?.toString() || "0",
           incomeTpLunchChickenOnlineQty: data.incomeTpLunchChickenOnlineQty?.toString() || "0",
+          incomeTpLunchOutsideOnlineQty: data.incomeTpLunchOutsideOnlineQty?.toString() || "0",
           incomeTpEveningOnlineQty: data.incomeTpEveningOnlineQty?.toString() || "0",
           incomeTpNightOnlineQty: data.incomeTpNightOnlineQty?.toString() || "0",
           putDays: data.putDays != null ? Number(data.putDays) : 0,
@@ -838,6 +840,7 @@ export class DatabaseStorage implements IStorage {
           incomeTpLunchEggCashQty: data.incomeTpLunchEggCashQty?.toString() || "0",
           incomeTpLunchFishCashQty: data.incomeTpLunchFishCashQty?.toString() || "0",
           incomeTpLunchChickenCashQty: data.incomeTpLunchChickenCashQty?.toString() || "0",
+          incomeTpLunchOutsideCashQty: data.incomeTpLunchOutsideCashQty?.toString() || "0",
           incomeTpEveningCashQty: data.incomeTpEveningCashQty?.toString() || "0",
           incomeTpNightCashQty: data.incomeTpNightCashQty?.toString() || "0",
           incomeTpBreakfastOnlineQty: data.incomeTpBreakfastOnlineQty?.toString() || "0",
@@ -846,6 +849,7 @@ export class DatabaseStorage implements IStorage {
           incomeTpLunchEggOnlineQty: data.incomeTpLunchEggOnlineQty?.toString() || "0",
           incomeTpLunchFishOnlineQty: data.incomeTpLunchFishOnlineQty?.toString() || "0",
           incomeTpLunchChickenOnlineQty: data.incomeTpLunchChickenOnlineQty?.toString() || "0",
+          incomeTpLunchOutsideOnlineQty: data.incomeTpLunchOutsideOnlineQty?.toString() || "0",
           incomeTpEveningOnlineQty: data.incomeTpEveningOnlineQty?.toString() || "0",
           incomeTpNightOnlineQty: data.incomeTpNightOnlineQty?.toString() || "0",
           putDays: data.putDays != null ? Number(data.putDays) : 0,
@@ -898,6 +902,7 @@ export class DatabaseStorage implements IStorage {
       incomeTpLunchEggCashQty: data.incomeTpLunchEggCashQty?.toString() || "0",
       incomeTpLunchFishCashQty: data.incomeTpLunchFishCashQty?.toString() || "0",
       incomeTpLunchChickenCashQty: data.incomeTpLunchChickenCashQty?.toString() || "0",
+      incomeTpLunchOutsideCashQty: data.incomeTpLunchOutsideCashQty?.toString() || "0",
       incomeTpEveningCashQty: data.incomeTpEveningCashQty?.toString() || "0",
       incomeTpNightCashQty: data.incomeTpNightCashQty?.toString() || "0",
       incomeTpBreakfastOnlineQty: data.incomeTpBreakfastOnlineQty?.toString() || "0",
@@ -906,6 +911,7 @@ export class DatabaseStorage implements IStorage {
       incomeTpLunchEggOnlineQty: data.incomeTpLunchEggOnlineQty?.toString() || "0",
       incomeTpLunchFishOnlineQty: data.incomeTpLunchFishOnlineQty?.toString() || "0",
       incomeTpLunchChickenOnlineQty: data.incomeTpLunchChickenOnlineQty?.toString() || "0",
+      incomeTpLunchOutsideOnlineQty: data.incomeTpLunchOutsideOnlineQty?.toString() || "0",
       incomeTpEveningOnlineQty: data.incomeTpEveningOnlineQty?.toString() || "0",
       incomeTpNightOnlineQty: data.incomeTpNightOnlineQty?.toString() || "0",
       putDays: data.putDays != null ? Number(data.putDays) : 0,
@@ -4644,19 +4650,21 @@ export class DatabaseStorage implements IStorage {
         ), 0) as ps_income,
         COALESCE(SUM(
           CAST(cs.income_tp_breakfast_cash_qty        AS DECIMAL(15,2)) * 20 +
-          CAST(cs.income_tp_lunch_veg_cash_qty        AS DECIMAL(15,2)) * 35 +
+          CAST(cs.income_tp_lunch_veg_cash_qty        AS DECIMAL(15,2)) * ${sql.raw("COALESCE((SELECT veg_rate FROM meal_register_tp_rate_history WHERE effective_from <= dr.date ORDER BY effective_from DESC LIMIT 1), 35)")} +
           CAST(cs.income_tp_lunch_nv_cash_qty         AS DECIMAL(15,2)) * CAST(COALESCE(cs.income_tp_lunch_nv_rate, 0) AS DECIMAL(15,2)) +
-          CAST(cs.income_tp_lunch_egg_cash_qty        AS DECIMAL(15,2)) * 45 +
-          CAST(cs.income_tp_lunch_fish_cash_qty       AS DECIMAL(15,2)) * 55 +
-          CAST(cs.income_tp_lunch_chicken_cash_qty    AS DECIMAL(15,2)) * 65 +
+          CAST(cs.income_tp_lunch_egg_cash_qty        AS DECIMAL(15,2)) * ${sql.raw("COALESCE((SELECT egg_rate FROM meal_register_tp_rate_history WHERE effective_from <= dr.date ORDER BY effective_from DESC LIMIT 1), 45)")} +
+          CAST(cs.income_tp_lunch_fish_cash_qty       AS DECIMAL(15,2)) * ${sql.raw("COALESCE((SELECT fish_rate FROM meal_register_tp_rate_history WHERE effective_from <= dr.date ORDER BY effective_from DESC LIMIT 1), 55)")} +
+          CAST(cs.income_tp_lunch_chicken_cash_qty    AS DECIMAL(15,2)) * ${sql.raw("COALESCE((SELECT chicken_rate FROM meal_register_tp_rate_history WHERE effective_from <= dr.date ORDER BY effective_from DESC LIMIT 1), 65)")} +
+          CAST(cs.income_tp_lunch_outside_cash_qty    AS DECIMAL(15,2)) * ${sql.raw("COALESCE((SELECT outside_rate FROM meal_register_tp_rate_history WHERE effective_from <= dr.date ORDER BY effective_from DESC LIMIT 1), 80)")} +
           CAST(cs.income_tp_evening_cash_qty          AS DECIMAL(15,2)) * 20 +
           CAST(cs.income_tp_night_cash_qty            AS DECIMAL(15,2)) * 20 +
           CAST(cs.income_tp_breakfast_online_qty      AS DECIMAL(15,2)) * 20 +
-          CAST(cs.income_tp_lunch_veg_online_qty      AS DECIMAL(15,2)) * 35 +
+          CAST(cs.income_tp_lunch_veg_online_qty      AS DECIMAL(15,2)) * ${sql.raw("COALESCE((SELECT veg_rate FROM meal_register_tp_rate_history WHERE effective_from <= dr.date ORDER BY effective_from DESC LIMIT 1), 35)")} +
           CAST(cs.income_tp_lunch_nv_online_qty       AS DECIMAL(15,2)) * CAST(COALESCE(cs.income_tp_lunch_nv_rate, 0) AS DECIMAL(15,2)) +
-          CAST(cs.income_tp_lunch_egg_online_qty      AS DECIMAL(15,2)) * 45 +
-          CAST(cs.income_tp_lunch_fish_online_qty     AS DECIMAL(15,2)) * 55 +
-          CAST(cs.income_tp_lunch_chicken_online_qty  AS DECIMAL(15,2)) * 65 +
+          CAST(cs.income_tp_lunch_egg_online_qty      AS DECIMAL(15,2)) * ${sql.raw("COALESCE((SELECT egg_rate FROM meal_register_tp_rate_history WHERE effective_from <= dr.date ORDER BY effective_from DESC LIMIT 1), 45)")} +
+          CAST(cs.income_tp_lunch_fish_online_qty     AS DECIMAL(15,2)) * ${sql.raw("COALESCE((SELECT fish_rate FROM meal_register_tp_rate_history WHERE effective_from <= dr.date ORDER BY effective_from DESC LIMIT 1), 55)")} +
+          CAST(cs.income_tp_lunch_chicken_online_qty AS DECIMAL(15,2)) * ${sql.raw("COALESCE((SELECT chicken_rate FROM meal_register_tp_rate_history WHERE effective_from <= dr.date ORDER BY effective_from DESC LIMIT 1), 65)")} +
+          CAST(cs.income_tp_lunch_outside_online_qty AS DECIMAL(15,2)) * ${sql.raw("COALESCE((SELECT outside_rate FROM meal_register_tp_rate_history WHERE effective_from <= dr.date ORDER BY effective_from DESC LIMIT 1), 80)")} +
           CAST(cs.income_tp_evening_online_qty        AS DECIMAL(15,2)) * 20 +
           CAST(cs.income_tp_night_online_qty          AS DECIMAL(15,2)) * 20
         ), 0) as tp_income,

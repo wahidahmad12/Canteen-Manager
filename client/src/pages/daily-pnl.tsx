@@ -1,10 +1,11 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
-import { useClientNames } from "@/hooks/use-reports";
+import { useClientNames, useTpLunchRates } from "@/hooks/use-reports";
 import { RefreshCw, Save, Printer, TrendingUp, TrendingDown, Plus, Trash2, BarChart3, ClipboardEdit, LayoutList, Table2, UtensilsCrossed, Users, ShoppingCart, Wallet, ChefHat, CalendarDays, Building2, IndianRupee, ArrowUpDown } from "lucide-react";
 import { format } from "date-fns";
 import { Layout } from "@/components/layout";
+import { resolveTpLunchRates, TP_LUNCH_RATE_DEFAULTS, type TpLunchRates } from "@shared/third-party-lunch-rates";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const LUNCH_FIXED = ["Rice","Dal","Vegetable","Non Veg","Sweets","Curd","Paneer"];
@@ -19,12 +20,14 @@ const PS_ROWS = [
 ];
 
 // ─── Third Party sale rows ────────────────────────────────────────────────────
-const TP_ROWS: { itemName: string; rate: number; cashKey: string; onlineKey: string }[] = [
+type TpSaleConfig = { itemName: string; rate: number; cashKey: string; onlineKey: string };
+const makeTpRows = (rates: TpLunchRates): TpSaleConfig[] => [
   { itemName: "Breakfast",      rate: 20, cashKey: "income_tp_breakfast_cash_qty",       onlineKey: "income_tp_breakfast_online_qty" },
-  { itemName: "Lunch Veg",      rate: 35, cashKey: "income_tp_lunch_veg_cash_qty",        onlineKey: "income_tp_lunch_veg_online_qty" },
-  { itemName: "Egg Lunch",      rate: 45, cashKey: "income_tp_lunch_egg_cash_qty",        onlineKey: "income_tp_lunch_egg_online_qty" },
-  { itemName: "Chicken Lunch",  rate: 65, cashKey: "income_tp_lunch_chicken_cash_qty",    onlineKey: "income_tp_lunch_chicken_online_qty" },
-  { itemName: "Fish Lunch",     rate: 55, cashKey: "income_tp_lunch_fish_cash_qty",       onlineKey: "income_tp_lunch_fish_online_qty" },
+  { itemName: "Lunch Veg",      rate: rates.TP_VEG, cashKey: "income_tp_lunch_veg_cash_qty", onlineKey: "income_tp_lunch_veg_online_qty" },
+  { itemName: "Egg Lunch",      rate: rates.TP_EGG, cashKey: "income_tp_lunch_egg_cash_qty", onlineKey: "income_tp_lunch_egg_online_qty" },
+  { itemName: "Chicken Lunch",  rate: rates.TP_CHICKEN, cashKey: "income_tp_lunch_chicken_cash_qty", onlineKey: "income_tp_lunch_chicken_online_qty" },
+  { itemName: "Fish Lunch",     rate: rates.TP_FISH, cashKey: "income_tp_lunch_fish_cash_qty", onlineKey: "income_tp_lunch_fish_online_qty" },
+  { itemName: "Outside Lunch",  rate: rates.TP_OUTSIDE, cashKey: "income_tp_lunch_outside_cash_qty", onlineKey: "income_tp_lunch_outside_online_qty" },
   { itemName: "Evening Snacks", rate: 20, cashKey: "income_ps_evening_cash_qty",          onlineKey: "income_ps_evening_online_qty" },
   { itemName: "Night Snacks",   rate: 30, cashKey: "income_tp_night_cash_qty",            onlineKey: "income_tp_night_online_qty" },
 ];
@@ -37,7 +40,7 @@ type TpSaleRow  = { slNo: number; itemName: string; rate: number; cashQty: numbe
 
 const makeExpItem    = (slNo: number, itemName = "", total = 0): ExpenseItem => ({ slNo, itemName, uom: "", qty: 0, rate: 0, total });
 const makePsRow      = (r: typeof PS_ROWS[number], i: number): PsSaleRow  => ({ slNo: i + 1, itemName: r.itemName, cashQty: 0, onlineQty: 0, billQty: 0, cashRate: r.cashRate, onlineRate: r.onlineRate, billRate: r.billRate });
-const makeTpRow      = (r: typeof TP_ROWS[number], i: number): TpSaleRow  => ({ slNo: i + 1, itemName: r.itemName, rate: r.rate, cashQty: 0, onlineQty: 0 });
+const makeTpRow      = (r: TpSaleConfig, i: number): TpSaleRow  => ({ slNo: i + 1, itemName: r.itemName, rate: r.rate, cashQty: 0, onlineQty: 0 });
 
 
 const today   = () => format(new Date(), "yyyy-MM-dd");
@@ -366,9 +369,12 @@ function ManpowerCards({ manpower, setManpower, mpCalc, totalMp, employees, skil
 export default function DailyPnlPage() {
   const { toast } = useToast();
   const qc = useQueryClient();
+  const { data: tpLunchRateSchedule = [], isSuccess: tpLunchRatesReady, isError: tpLunchRatesError } = useTpLunchRates();
   const printRef = useRef<HTMLDivElement>(null);
   const [tab, setTab]           = useState<"entry" | "dashboard">("entry");
   const [entryDate, setEntryDate] = useState(today());
+  const tpLunchRates = useMemo(() => resolveTpLunchRates(entryDate, tpLunchRateSchedule), [entryDate, tpLunchRateSchedule]);
+  const tpRows = useMemo(() => makeTpRows(tpLunchRates), [tpLunchRates]);
   const [clientName, setClientName] = useState("KPF");
   const [entryId, setEntryId]   = useState<number | undefined>();
   const [dashMonth, setDashMonth] = useState(new Date().getMonth() + 1);
@@ -390,7 +396,7 @@ export default function DailyPnlPage() {
 
   // Sale states
   const [psSale, setPsSale] = useState<PsSaleRow[]>(PS_ROWS.map(makePsRow));
-  const [tpSale, setTpSale] = useState<TpSaleRow[]>(TP_ROWS.map(makeTpRow));
+  const [tpSale, setTpSale] = useState<TpSaleRow[]>(() => makeTpRows(TP_LUNCH_RATE_DEFAULTS).map(makeTpRow));
 
   // ── Totals ────────────────────────────────────────────────────────────────
   const totalBf = breakfast.reduce((s, r) => s + r.total, 0);
@@ -560,12 +566,12 @@ export default function DailyPnlPage() {
       cashQty:   Number(cs[row.cashKey])   || 0,
       onlineQty: Number(cs[row.onlineKey]) || 0,
     })));
-    setTpSale(TP_ROWS.map((row, i) => ({
+    setTpSale(tpRows.map((row, i) => ({
       slNo: i + 1, itemName: row.itemName, rate: row.rate,
       cashQty:   Number(cs[row.cashKey])   || 0,
       onlineQty: Number(cs[row.onlineKey]) || 0,
     })));
-  }, [entryDate]);
+  }, [entryDate, tpRows]);
 
   const DAY_NAMES = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 
@@ -596,7 +602,7 @@ export default function DailyPnlPage() {
       const mp = parse(data.manpowerItems);  setManpower(mp.length ? mp.map((r: any) => ({ leaveBalance: 30, ...r })) : buildManpowerFromEmployees());
       const ps = parse(data.psSaleItems);
       setPsSale(ps.length ? ps.map((r: any, i: number) => ({ ...r, cashRate: PS_ROWS[i]?.cashRate ?? 5, onlineRate: PS_ROWS[i]?.onlineRate ?? 5, billRate: PS_ROWS[i]?.billRate ?? 30 })) : PS_ROWS.map(makePsRow));
-      const tp = parse(data.saleItems);      setTpSale(tp.length ? tp : TP_ROWS.map(makeTpRow));
+      const tp = parse(data.saleItems);      setTpSale(tp.length ? tp : tpRows.map(makeTpRow));
       setOtherExpense(Number(data.otherExpense) || 0);
       setOpeningBalance(Number(data.openingBalance) || 0);
     } else {
@@ -608,7 +614,7 @@ export default function DailyPnlPage() {
       setManpower(buildManpowerFromEmployees());
       setOtherExpense(0);
       setPsSale(PS_ROWS.map(makePsRow));
-      setTpSale(TP_ROWS.map(makeTpRow));
+      setTpSale(tpRows.map(makeTpRow));
       await loadCashSeal();
       // Auto-populate opening balance from previous day's balance in hand
       if (clientName) {
@@ -621,9 +627,11 @@ export default function DailyPnlPage() {
         setOpeningBalance(0);
       }
     }
-  }, [entryDate, clientName, loadCashSeal, buildManpowerFromEmployees, bomBreakfastNames, bomEveningNames, bomNightNames, bomBreakfastCost, bomEveningCost, bomNightCost, bomHeadcount]);
+  }, [entryDate, clientName, loadCashSeal, buildManpowerFromEmployees, bomBreakfastNames, bomEveningNames, bomNightNames, bomBreakfastCost, bomEveningCost, bomNightCost, bomHeadcount, tpRows]);
 
-  useEffect(() => { loadEntry(); }, [loadEntry]);
+  useEffect(() => {
+    if (tpLunchRatesReady || tpLunchRatesError) void loadEntry();
+  }, [loadEntry, tpLunchRatesReady, tpLunchRatesError]);
 
   // ── Auto-fill Rate from BOM per-person cost (Qty left blank for user to enter) ──
   const applyBomCost = (costMap: Map<string, number>, _headcount: number) =>

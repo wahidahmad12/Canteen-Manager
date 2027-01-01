@@ -1147,7 +1147,7 @@ export async function registerRoutes(
   });
 
   registerVendorRoutes(app, storage, requireAuth, requireAdmin);
-  registerMealRegisterRoutes(app, pool, requirePermission, requireAdmin);
+  registerMealRegisterRoutes(app, pool, requirePermission, requireAdmin, requireAuth);
 
   startWhatsAppBot(app).catch((err) => console.error("[whatsapp] failed to start:", err));
 

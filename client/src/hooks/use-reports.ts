@@ -13,9 +13,14 @@ import {
   type BananaRate,
   type MenuCategoryItem,
 } from "@shared/schema";
+import type { TpLunchRatePeriod } from "@shared/third-party-lunch-rates";
 
 export function useBananaRates() {
   return useQuery<BananaRate[]>({ queryKey: ['/api/banana-rates'] });
+}
+
+export function useTpLunchRates() {
+  return useQuery<TpLunchRatePeriod[]>({ queryKey: ["/api/meal-register/tp-rates"] });
 }
 
 export function useMenuCategoryItems() {

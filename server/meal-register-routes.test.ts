@@ -24,7 +24,7 @@ test("register entries include the scoped old employee ID, including inactive an
   const allow: RequestHandler = (_req, _res, next) => next();
   const app = express();
   app.use((req, _res, next) => { req.session = { role: "admin", userId: 7 } as typeof req.session; next(); });
-  registerMealRegisterRoutes(app, pool, () => allow, allow);
+  registerMealRegisterRoutes(app, pool, () => allow, allow, allow);
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const address = server.address();
@@ -34,6 +34,63 @@ test("register entries include the scoped old employee ID, including inactive an
     assert.equal(response.status, 200);
     const data = await response.json() as { entries: Array<{ dinerCode: string; oldEmployeeId: string | null }> };
     assert.deepEqual(data.entries.map(({ dinerCode, oldEmployeeId }) => [dinerCode, oldEmployeeId]), [["123", "0456"], ["999", null]]);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("no-ID permanent breakfast amounts are scoped, persisted, and removable", async () => {
+  const rows: Array<{ id: number; clientName: string; date: string; amount: number; paymentMethod: string }> = [];
+  const query = async (sql: string, values: any[] = []): Promise<any> => {
+    if (sql.includes("SELECT id FROM client_names")) return [[{ id: 1 }]];
+    if (sql.includes("INSERT INTO meal_register_anonymous_breakfast")) {
+      const [clientName, date, amount, paymentMethod] = values;
+      const id = rows.length + 1;
+      rows.push({ id, clientName, date, amount, paymentMethod });
+      return [{ insertId: id }];
+    }
+    if (sql.includes("FROM meal_register_anonymous_breakfast") && sql.includes("SELECT id")) {
+      const [clientName, date] = values;
+      return [rows.filter((row) => row.clientName === clientName && row.date === date).map((row) => ({
+        id: row.id, date: row.date, amount: row.amount, paymentMethod: row.paymentMethod,
+      }))];
+    }
+    if (sql.includes("DELETE FROM meal_register_anonymous_breakfast")) {
+      const [id, clientName] = values;
+      const index = rows.findIndex((row) => row.id === id && row.clientName === clientName);
+      if (index < 0) return [{ affectedRows: 0 }];
+      rows.splice(index, 1);
+      return [{ affectedRows: 1 }];
+    }
+    throw new Error(`Unexpected SQL: ${sql}`);
+  };
+  const pool = { query } as unknown as Pool;
+  const allow: RequestHandler = (_req, _res, next) => next();
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => { req.session = { role: "admin", userId: 7 } as typeof req.session; next(); });
+  registerMealRegisterRoutes(app, pool, () => allow, allow, allow);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Server did not start");
+  const base = `http://127.0.0.1:${address.port}/api/meal-register/anonymous-breakfast`;
+  try {
+    const invalid = await fetch(base, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientName: "Client", date: "2027-01-01", amount: 0, paymentMethod: "cash" }),
+    });
+    assert.equal(invalid.status, 400);
+    const created = await fetch(base, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientName: "Client", date: "2027-01-01", amount: 32.5, paymentMethod: "online" }),
+    });
+    assert.equal(created.status, 201);
+    assert.deepEqual(await created.json(), { id: 1, date: "2027-01-01", amount: 32.5, paymentMethod: "online" });
+    const listed = await fetch(`${base}?clientName=Client&date=2027-01-01`);
+    assert.deepEqual(await listed.json(), [{ id: 1, date: "2027-01-01", amount: 32.5, paymentMethod: "online" }]);
+    assert.equal((await fetch(`${base}/1?clientName=Other`, { method: "DELETE" })).status, 404);
+    assert.equal((await fetch(`${base}/1?clientName=Client`, { method: "DELETE" })).status, 204);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
@@ -79,7 +136,7 @@ test("snacks are independent of meals, scoped, unique by type, and included in p
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => { req.session = { role: "admin", userId: 7 } as typeof req.session; next(); });
-  registerMealRegisterRoutes(app, pool, () => allow, allow);
+  registerMealRegisterRoutes(app, pool, () => allow, allow, allow);
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const address = server.address();
@@ -111,6 +168,46 @@ test("snacks are independent of meals, scoped, unique by type, and included in p
   }
 });
 
+test("third-party lunch entries use the effective saved rate schedule", async () => {
+  const savedRates = [{
+    effectiveFrom: "2027-01-01",
+    veg: 40, egg: 50, fish: 60, chicken: 70, outside: 80,
+  }];
+  let insertedEntry: unknown[] = [];
+  const query = async (sql: string, values: any[] = []): Promise<any> => {
+    if (sql.includes("SELECT effective_from AS effectiveFrom") && sql.includes("meal_register_tp_rate_history")) return [savedRates];
+    if (sql.includes("SELECT id FROM client_names")) return [[{ id: 1 }]];
+    if (sql.includes("INSERT INTO meal_register_tp_entries")) {
+      insertedEntry = values;
+      return [{ insertId: 1 }];
+    }
+    if (sql.includes("INSERT INTO meal_register_tp_rate_history")) return [{ affectedRows: 1 }];
+    throw new Error(`Unexpected SQL: ${sql}`);
+  };
+  const pool = { query } as unknown as Pool;
+  const allow: RequestHandler = (_req, _res, next) => next();
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => { req.session = { role: "admin", userId: 7 } as typeof req.session; next(); });
+  registerMealRegisterRoutes(app, pool, () => allow, allow, allow);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Server did not start");
+  const base = `http://127.0.0.1:${address.port}/api/meal-register`;
+  try {
+    const response = await fetch(`${base}/tp-entries`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientName: "Client", date: "2027-01-01", mealCode: "TP_VEG", qty: 2, paymentMethod: "cash" }),
+    });
+    assert.equal(response.status, 201);
+    assert.deepEqual(insertedEntry.slice(2, 6), ["TP_VEG", 2, 40, 80]);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
 test("employee Excel import validates the client and IDs before committing scoped rows", async () => {
   const writes: unknown[][] = [];
   let committed = false;
@@ -136,7 +233,7 @@ test("employee Excel import validates the client and IDs before committing scope
     req.session = { role: "admin", userId: 7 } as typeof req.session;
     next();
   });
-  registerMealRegisterRoutes(app, pool, () => allow, allow);
+  registerMealRegisterRoutes(app, pool, () => allow, allow, allow);
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const address = server.address();
@@ -177,6 +274,7 @@ test("payment methods, repeated actions, refunds, legacy residuals and scoped to
       if (sql.includes("SELECT id FROM client_names")) return [values[0] === "Client" ? [{ id: 1 }] : []];
       if (sql.includes("SELECT name FROM meal_diners")) return [[{ name: "Diner" }]];
       if (sql.includes("GROUP BY") && sql.includes("AS amount")) {
+        if (sql.includes("FROM meal_register_anonymous_breakfast")) return [[]];
         const [format, clientName, start, end] = values;
         const inRange = (e: Row) => e.clientName === clientName && e.date >= start && e.date < end;
         const grouped = new Map<string, Row>();
@@ -255,7 +353,7 @@ test("payment methods, repeated actions, refunds, legacy residuals and scoped to
         : { role: "admin", userId: 7 }) as typeof req.session;
       next();
     });
-    registerMealRegisterRoutes(app, pool, () => allow, allow);
+    registerMealRegisterRoutes(app, pool, () => allow, allow, allow);
     const server = app.listen(0, "127.0.0.1");
     await new Promise<void>((resolve) => server.once("listening", resolve));
     const address = server.address();

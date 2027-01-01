@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { resolveTpLunchRates, TP_LUNCH_RATES_FROM_2027 } from "./third-party-lunch-rates";
 import { canteenMealVisibility, canteenTime } from "./meal-register";
 
 test("admins see all choices and workers see only the current snack or existing meals", () => {
@@ -21,6 +22,22 @@ test("snack availability and overnight shift date use India time across boundari
   assert.deepEqual(at("2026-12-24T21:30:00Z"), { date: "2026-12-25", shiftDate: "2026-12-25", period: "regular" });
   assert.equal(at("2026-12-31T19:30:00Z").shiftDate, "2026-12-31");
 });
+
+test("third-party lunch rates preserve old prices before January 1, 2027", () => {
+  assert.deepEqual(resolveTpLunchRates("2026-12-31", [{
+    effectiveFrom: "2027-01-01",
+    rates: TP_LUNCH_RATES_FROM_2027,
+  }]), { TP_VEG: 35, TP_EGG: 45, TP_FISH: 55, TP_CHICKEN: 65, TP_OUTSIDE: 80 });
+});
+
+test("third-party lunch rates change on the effective date and retain later admin changes", () => {
+  const schedule = [
+    { effectiveFrom: "2027-01-01", rates: TP_LUNCH_RATES_FROM_2027 },
+    { effectiveFrom: "2027-02-01", rates: { ...TP_LUNCH_RATES_FROM_2027, TP_VEG: 42 } },
+  ];
+  assert.deepEqual(resolveTpLunchRates("2027-01-01", schedule), TP_LUNCH_RATES_FROM_2027);
+  assert.equal(resolveTpLunchRates("2027-02-01", schedule).TP_VEG, 42);
+});
 import {
   addLunchDue,
   createCalculatedEntry,
@@ -41,7 +58,7 @@ test("calculates breakfast and lunch due, clean, and change entries", () => {
   assert.equal(createCalculatedEntry("EMP-004", "", "Both", 100).originalReturn, 75);
 });
 
-test("matches current, old and last four digits without hiding collisions", () => {
+test("matches current and old IDs by their last three or four digits without hiding collisions", () => {
   const employees = [
     { dinerCode: "EMP-98765", oldEmployeeId: "EMP-12345" },
     { dinerCode: "ABC2345", oldEmployeeId: "" },
@@ -49,7 +66,8 @@ test("matches current, old and last four digits without hiding collisions", () =
   assert.deepEqual(matchEmployees(employees, "12345"), [employees[0]]);
   assert.deepEqual(matchEmployees(employees, "emp-98765"), [employees[0]]);
   assert.deepEqual(matchEmployees(employees, "2345"), employees);
-  assert.deepEqual(matchEmployees(employees, "345"), []);
+  assert.deepEqual(matchEmployees(employees, "345"), employees);
+  assert.deepEqual(matchEmployees(employees, "765"), [employees[0]]);
   assert.deepEqual(matchEmployees(employees, ""), []);
 });
 

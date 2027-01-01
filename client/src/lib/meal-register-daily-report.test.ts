@@ -49,5 +49,17 @@ test("empty reports retain all sections without invented payment records", () =>
   const report = makeDailyCanteenReport("Client", "2026-12-24", [], [], []);
   assert.deepEqual(report.sections[0].rows[3], ["Net Collection", 0, 0, 0]);
   assert.ok(dailyReportHtml(report).includes("No entries"));
-  assert.deepEqual(report.sections.slice(3).map((section) => section.rows.length), [0, 0, 0]);
+  assert.deepEqual(report.sections.slice(3).map((section) => section.rows.length), [0, 0, 0, 0]);
+});
+
+test("no-ID permanent breakfast amounts are included in breakfast and payment totals", () => {
+  const report = makeDailyCanteenReport("Client", "2026-12-24", [], [], [], [
+    { amount: 25, paymentMethod: "cash" },
+    { amount: 10, paymentMethod: "online" },
+  ]);
+  assert.deepEqual(report.sections[0].rows, [
+    ["Cash", 25, 0, 25], ["Online", 10, 0, 10], ["Unknown", 0, 0, 0], ["Net Collection", 35, 0, 35],
+  ]);
+  assert.deepEqual(report.sections[1].rows[0], ["Breakfast", 0, 35, 0, 0, 0, 35]);
+  assert.deepEqual(report.sections[6].rows, [[1, 10, 0, 10, 0], [2, 25, 25, 0, 0]]);
 });
