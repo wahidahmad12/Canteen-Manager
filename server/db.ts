@@ -669,21 +669,18 @@ async function initPool(): Promise<void> {
       } catch (error: any) {
         if (error?.code !== "ER_DUP_FIELDNAME") throw error;
       }
-      for (const [column, definition] of [
-        ["income_tp_lunch_outside_cash_qty", "DECIMAL(10,2) NOT NULL DEFAULT 0"],
-        ["income_tp_lunch_outside_online_qty", "DECIMAL(10,2) NOT NULL DEFAULT 0"],
-      ]) {
-        const [columns]: any = await pool.query(
-          "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cash_seals' AND COLUMN_NAME = ?",
-          [column],
-        );
-        if (!columns.length) {
-          try {
-            await pool.execute(`ALTER TABLE cash_seals ADD COLUMN ${column} ${definition}`);
-          } catch (error: any) {
-            if (error?.code !== "ER_DUP_FIELDNAME") throw error;
-          }
-        }
+    }
+  }
+  for (const column of ["income_tp_lunch_outside_cash_qty", "income_tp_lunch_outside_online_qty"]) {
+    const [columns]: any = await pool.query(
+      "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cash_seals' AND COLUMN_NAME = ?",
+      [column],
+    );
+    if (!columns.length) {
+      try {
+        await pool.execute(`ALTER TABLE cash_seals ADD COLUMN ${column} DECIMAL(10,2) NOT NULL DEFAULT 0`);
+      } catch (error: any) {
+        if (error?.code !== "ER_DUP_FIELDNAME") throw error;
       }
     }
   }
