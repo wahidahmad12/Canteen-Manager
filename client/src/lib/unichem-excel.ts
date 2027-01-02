@@ -83,6 +83,15 @@ export function createUnichemWorkbook(wb: ExcelJS.Workbook, month: number, year:
       cell.alignment = { horizontal: "center", vertical: "middle" };
     }));
     ws.views = [{ state: "frozen", ySplit: 2 }];
+    // Hide (not remove) columns with only nil/0 entries; Date and Day always stay visible.
+    for (let c = 3; c <= headers.length; c++) {
+      let hasData = false;
+      for (let r = 3; r <= ws.rowCount && !hasData; r++) {
+        const value = ws.getCell(r, c).value;
+        hasData = value !== null && value !== "" && value !== 0;
+      }
+      ws.getColumn(c).hidden = !hasData;
+    }
   };
 
   addSheet("All Locations Snacks", [

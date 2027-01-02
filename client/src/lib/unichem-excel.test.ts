@@ -36,6 +36,26 @@ test("exports all locations and both meals to four sheets", async t => {
   assert.equal(main.getCell("C4").value, "");
 });
 
+test("hides columns that are nil or 0 for the whole month", async () => {
+  const snack = (entryDate: string, breakfast: number) => ({ entryDate, breakfast, eveningSnacks: 0, nightSnacks: null, sundayExtraSnacks: 0, remarks: "" });
+  const empty = { snacks: [], lunch: [], dinner: [] };
+  const wb = new ExcelJS.Workbook();
+  createUnichemWorkbook(wb, 12, 2026, {
+    "Main Plant": { ...empty, snacks: [snack("2026-12-01", 0), snack("2026-12-31", 7)] },
+    "Unit-2": empty,
+    COE: empty,
+  });
+  const restored = new ExcelJS.Workbook();
+  await restored.xlsx.load(await wb.xlsx.writeBuffer());
+  const visible = (name: string) => {
+    const ws = restored.getWorksheet(name)!;
+    return (ws.getRow(2).values as string[]).filter((_, i) => i && !ws.getColumn(i).hidden);
+  };
+  assert.deepEqual(visible("All Locations Snacks"), ["Date", "Day", "Breakfast Main"]);
+  assert.deepEqual(visible("Main Plant"), ["Date", "Day", "Breakfast"]);
+  assert.deepEqual(visible("COE"), ["Date", "Day"]);
+});
+
 test("fails the whole export when one location request fails", async t => {
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
     const url = String(input);
