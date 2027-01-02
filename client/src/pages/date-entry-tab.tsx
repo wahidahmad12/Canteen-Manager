@@ -21,7 +21,7 @@ import { format } from "date-fns";
 import { Plus, Trash2, Printer, Loader2, Save, AlertTriangle, CheckCircle2, FileDown, FileUp, RefreshCw } from "lucide-react";
 import { useLang } from "@/contexts/language-context";
 import { hasPermission, customDateEntryPermission, DATE_ENTRY_CLIENT_PERMISSIONS } from "@shared/permissions";
-import { createUnichemWorkbook, loadUnichemExportData, UNICHEM_LOCATIONS } from "@/lib/unichem-excel";
+import { createUnichemWorkbook, hasColumnData, hiddenColumnCss, loadUnichemExportData, UNICHEM_LOCATIONS } from "@/lib/unichem-excel";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const WEEKDAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
@@ -1632,15 +1632,24 @@ function UnichemSnackTab({ month, year, loadKey = 0 }: { month: number; year: nu
       const colHdr = (label: string, bg?: string) => `<th style="${thStyle}${bg||''}">${label}</th>`;
       const tdAmt = (v: number) => `<td style="${tdStyle}">${fmt(v)}</td>`;
 
+      const visible = (['breakfast', 'eveningSnacks', 'nightSnacks', 'sundayExtra', 'billQtyLunch', 'billQtyDinner'] as const)
+        .map(key => hasColumnData(rows.map(r => r[key])));
+      const shown = visible.filter(Boolean).length;
+      // Title, GST and grand total rows span columns, so only column rows are targeted.
+      const hideCss = hiddenColumnCss('.uni-qty thead tr:last-child', visible)
+        + hiddenColumnCss('.uni-qty tbody tr', visible)
+        + hiddenColumnCss('.uni-amt thead tr:nth-child(n+2)', visible, 1, 1)
+        + hiddenColumnCss('.uni-amt tbody tr:not(:nth-last-child(-n+2))', visible, 1, 1);
+
       const html = `<html><head><title>Unichem All Locations Summary - ${monthLabel}</title>
-        <style>@media print{body{margin:10mm;} @page{size:A4 landscape;}}</style></head>
+        <style>${hideCss}@media print{body{margin:10mm;} @page{size:A4 landscape;}}</style></head>
         <body style="font-family:Arial,sans-serif;padding:20px;">
 
           <!-- Table 1: Quantity Summary -->
-          <table style="${tableStyle}margin-bottom:30px;">
+          <table class="uni-qty" style="${tableStyle}margin-bottom:30px;">
             <thead>
-              <tr><th colspan="7" style="border:1px solid #000;padding:8px;text-align:center;font-size:14pt;font-weight:bold;background:#fff;">DJ Hospitality &amp; Facility Management Pvt Ltd.</th></tr>
-              <tr><th colspan="7" style="border:1px solid #000;padding:6px;text-align:center;font-size:11pt;background:#fff;">Monthly Quantity Summary – Unichem Laboratories Ltd – ${monthLabel}</th></tr>
+              <tr><th colspan="${shown + 1}" style="border:1px solid #000;padding:8px;text-align:center;font-size:14pt;font-weight:bold;background:#fff;">DJ Hospitality &amp; Facility Management Pvt Ltd.</th></tr>
+              <tr><th colspan="${shown + 1}" style="border:1px solid #000;padding:6px;text-align:center;font-size:11pt;background:#fff;">Monthly Quantity Summary – Unichem Laboratories Ltd – ${monthLabel}</th></tr>
               <tr>
                 ${colHdr("Location","background:#fce4d6;")}
                 ${colHdr("Breakfast")}${colHdr("Evening Snacks")}${colHdr("Night Snacks")}${colHdr("Sunday Extra Snacks")}
@@ -1670,9 +1679,9 @@ function UnichemSnackTab({ month, year, loadKey = 0 }: { month: number; year: nu
           </table>
 
           <!-- Table 2: Bill Amount Summary -->
-          <table style="${tableStyle}">
+          <table class="uni-amt" style="${tableStyle}">
             <thead>
-              <tr><th colspan="8" style="border:1px solid #000;padding:6px;text-align:center;font-size:11pt;background:#fff;">Bill Amount Summary – Unichem Laboratories Ltd – ${monthLabel}</th></tr>
+              <tr><th colspan="${shown + 2}" style="border:1px solid #000;padding:6px;text-align:center;font-size:11pt;background:#fff;">Bill Amount Summary – Unichem Laboratories Ltd – ${monthLabel}</th></tr>
               <tr>
                 ${colHdr("Location","background:#fce4d6;")}
                 ${colHdr("Breakfast")}${colHdr("Evening Snacks")}${colHdr("Night Snacks")}${colHdr("Sunday Extra Snacks")}
@@ -1702,11 +1711,11 @@ function UnichemSnackTab({ month, year, loadKey = 0 }: { month: number; year: nu
                 <td style="${tdStyle}font-weight:bold;">${fmt(amtTotal.rowTotal)}</td>
               </tr>
               <tr style="font-weight:bold;background:#fff9c4;">
-                <td style="${tdLocStyle}" colspan="7">GST @ 5%</td>
+                <td style="${tdLocStyle}" colspan="${shown + 1}">GST @ 5%</td>
                 <td style="${tdStyle}">${fmt(gstAmt)}</td>
               </tr>
               <tr style="font-weight:bold;background:#c6efce;">
-                <td style="${tdLocStyle}" colspan="7">Grand Total</td>
+                <td style="${tdLocStyle}" colspan="${shown + 1}">Grand Total</td>
                 <td style="${tdStyle}">${fmt(grandTotalWithGst)}</td>
               </tr>
             </tbody>
@@ -1735,17 +1744,24 @@ function UnichemSnackTab({ month, year, loadKey = 0 }: { month: number; year: nu
     const hdrBg = `background:#a8d8ea;`;
     const altBg = `background:#fce4d6;`;
 
-    const makeTable = (title: string, cols: string[], dataFn: (r: SnackRow) => (string|number)[]) => `
+    const makeTable = (title: string, allCols: string[], allDataFn: (r: SnackRow) => (string|number)[]) => {
+      const matrix = rows.map(allDataFn);
+      const keep = allCols.map((_, i) => i).filter(i => hasColumnData(matrix.map(values => values[i])));
+      const cols = keep.map(i => allCols[i]);
+      const dataFn = (r: SnackRow) => { const values = allDataFn(r); return keep.map(i => values[i]); };
+      const showRemarks = rows.some(r => r.remarks);
+      const span = cols.length + (showRemarks ? 3 : 2);
+      return `
       <div style="margin-bottom:30px">
         <table style="${tableStyle}">
           <thead>
-            <tr><th colspan="${cols.length+3}" style="${thStyle}background:#fff;font-size:13pt;">DJ Hospitality &amp; Facility Management Pvt Ltd.</th></tr>
-            <tr><th colspan="${cols.length+3}" style="${thStyle}background:#fff;">Number of ${title} plate Per Day to Unichem Laboratories Ltd - ${locationLabel} - ${monthLabel}</th></tr>
+            <tr><th colspan="${span}" style="${thStyle}background:#fff;font-size:13pt;">DJ Hospitality &amp; Facility Management Pvt Ltd.</th></tr>
+            <tr><th colspan="${span}" style="${thStyle}background:#fff;">Number of ${title} plate Per Day to Unichem Laboratories Ltd - ${locationLabel} - ${monthLabel}</th></tr>
             <tr>
               <th style="${thStyle}${altBg}">Date</th>
               <th style="${thStyle}${altBg}">Days</th>
               ${cols.map(c=>`<th style="${thStyle}${hdrBg}">${c}</th>`).join('')}
-              <th style="${thStyle}${altBg}">Remarks</th>
+              ${showRemarks ? `<th style="${thStyle}${altBg}">Remarks</th>` : ''}
             </tr>
           </thead>
           <tbody>
@@ -1756,7 +1772,7 @@ function UnichemSnackTab({ month, year, loadKey = 0 }: { month: number; year: nu
                 <td style="${tdStyle}">${safeFormat(r.entryDate)}</td>
                 <td style="${tdStyle}">${r.weekDay||getWeekDay(r.entryDate)}</td>
                 ${vals.map(v=>`<td style="${tdStyle}">${v||""}</td>`).join('')}
-                <td style="${tdStyle}">${r.remarks||""}</td>
+                ${showRemarks ? `<td style="${tdStyle}">${r.remarks||""}</td>` : ''}
               </tr>`;
             }).join('')}
             <tr style="font-weight:bold;background:#e0e0e0">
@@ -1768,11 +1784,12 @@ function UnichemSnackTab({ month, year, loadKey = 0 }: { month: number; year: nu
                 },0);
                 return `<td style="${tdStyle}">${sum}</td>`;
               }).join('')}
-              <td style="${tdStyle}"></td>
+              ${showRemarks ? `<td style="${tdStyle}"></td>` : ''}
             </tr>
           </tbody>
         </table>
       </div>`;
+    };
 
     const totalBfEv = rows.reduce((s,r) => s + (r.breakfast||0) + (r.eveningSnacks||0), 0);
     const totalNightPrint = rows.reduce((s,r) => s + (r.nightSnacks||0), 0);
@@ -2287,16 +2304,20 @@ function UnichemMealSubTab({ month, year, location, mealType, loadKey = 0, plate
     const monthLabel = `${MONTHS[month-1]} - ${year}`;
     const clientName = location.toLowerCase().includes('pec') ? 'PEC Ventures Private Limited' : `Unichem Laboratories Ltd - ${location}`;
     const totalBillQty = rows.reduce((s,r)=>s+(r.billQty||0),0);
-    const colCount = plateRate > 0 ? 7 : 6;
+    // PEC Ventures shares this form and keeps every column.
+    const visible = (['orderQty', 'actual', 'total', 'billQty'] as const).map(f => location === 'PEC Ventures' || hasColumnData(rows.map(r => r[f])));
+    if (plateRate > 0) visible.push(visible[3]);
+    const colCount = 2 + visible.filter(Boolean).length;
+    const hideCss = hiddenColumnCss('.uni-meal thead tr:last-child', visible) + hiddenColumnCss('.uni-meal tbody tr', visible);
     const win = openDateEntryPrintWindow('width=900,height=700');
     if (!win) return;
     const thS = `border:1px solid #000;padding:5px 8px;text-align:center;font-weight:bold;`;
     const tdS = `border:1px solid #000;padding:4px 8px;text-align:center;`;
     const altBg = `background:#fce4d6;`;
     writeDateEntryPrint(win, `<html><head><title>${clientName} ${mealLabel} - ${monthLabel}</title>
-      <style>@media print{body{margin:10mm;}}</style></head>
+      <style>${hideCss}@media print{body{margin:10mm;}}</style></head>
       <body style="font-family:Arial,sans-serif;padding:20px;">
-        <table style="border-collapse:collapse;width:100%;font-size:11pt;">
+        <table class="uni-meal" style="border-collapse:collapse;width:100%;font-size:11pt;">
           <thead>
             <tr><th colspan="${colCount}" style="${thS}background:#fff;font-size:13pt;">DJ Hospitality &amp; Facility Management Pvt. Ltd.</th></tr>
             <tr><th colspan="${colCount}" style="${thS}background:#fff2cc;font-size:11pt;">Number of ${mealLabel} Plates Per Day - ${clientName} - ${monthLabel}</th></tr>
@@ -6062,7 +6083,20 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
     if (!content) return;
     const win = openDateEntryPrintWindow();
     if (!win) return;
+    const yearly = [
+      ...(['breakfast', 'eveningSnacks', 'nightSnacks', 'sundayExtraSnacks'] as const).map(f => hasColumnData(yrSnacks.map(r => r[f]))),
+      ...(['lunch', 'dinner'] as const).map(f => hasColumnData(yrLunchData.map(r => r[f]))),
+    ];
+    const daily = (['breakfast', 'eveningSnacks', 'nightSnacks', 'sundayExtraSnacks', 'lunch', 'dinner'] as const)
+      .map(f => hasColumnData(aggSnackByDate.map(r => r[f])));
+    const hideCss = viewMode === 'monthly'
+      ? hiddenColumnCss('.uni-daily tr', [...daily, daily.some(Boolean)])
+      : hiddenColumnCss('.uni-yearly tr', [...yearly, yearly.some(Boolean)])
+        + hiddenColumnCss('.uni-rates thead tr:first-child', yearly, 1, 1)
+        + hiddenColumnCss('.uni-rates thead tr:last-child', yearly, 2, 1)
+        + hiddenColumnCss('.uni-rates tbody tr', yearly, 2, 1);
     writeDateEntryPrint(win, `<html><head><title>Unichem Summary ${viewMode === 'yearly' ? yearLabel : monthLabel}</title><style>
+      ${hideCss}
       *{box-sizing:border-box;}body{font-family:"Times New Roman",Times,serif;margin:0;font-size:11pt;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
       table{width:100%;border-collapse:collapse;margin-bottom:10px;}th,td{border:1px solid #333;padding:2px 4px;text-align:center;font-size:10pt;}
       @media print{@page{margin:5mm;size:A4 landscape;}body{margin:0;}}
@@ -6124,7 +6158,7 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
       <div className="mb-5">
         <div className="text-center font-bold text-sm py-1.5" style={{ background: hStyle.background as string, color:'#fff' }}>{title} — {yearLabel}</div>
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse" style={{ fontSize:11 }}>
+          <table className="uni-yearly w-full border-collapse" style={{ fontSize:11 }}>
             <thead><tr>
               <th style={{ ...hStyle, width:90, textAlign:'left', paddingLeft:8 }}>Month</th>
               <th style={hStyle}>Breakfast</th>
@@ -6193,7 +6227,7 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
           <>
             <div className="text-center font-bold text-sm py-1.5 mb-1" style={{ background:'#0f766e', color:'#fff' }}>Unichem — All Locations Combined Summary — {monthLabel}</div>
             <div className="overflow-x-auto mb-4">
-              <table className="w-full border-collapse" style={{ fontSize:10 }}>
+              <table className="uni-daily w-full border-collapse" style={{ fontSize:10 }}>
                 <thead>
                   <tr>
                     <th style={{ ...thT, width:30 }}>Sl.</th>
@@ -6304,7 +6338,7 @@ function UnichemSummaryTab({ month, year }: { month: number; year: number }) {
                   Rate Wise Yearly Summary — {yearLabel}
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full border-collapse" style={{ fontSize:10 }}>
+                  <table className="uni-rates w-full border-collapse" style={{ fontSize:10 }}>
                     <thead>
                       <tr>
                         <th style={{ ...thT, textAlign:'left', paddingLeft:6, width:90, fontSize:10 }}>Month</th>

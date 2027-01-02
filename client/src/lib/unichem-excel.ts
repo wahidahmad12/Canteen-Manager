@@ -47,6 +47,17 @@ export async function loadUnichemExportData(month: number, year: number): Promis
   return Object.fromEntries(entries) as ExportData;
 }
 
+export function hasColumnData(values: unknown[]): boolean {
+  return values.some(value => value !== null && value !== undefined && value !== "" && value !== 0);
+}
+
+// `visible` lists the trailing columns left to right; counting from the end ignores leading colSpan cells.
+export function hiddenColumnCss(rows: string, visible: boolean[], cellsPerColumn = 1, trailing = 0): string {
+  return visible.flatMap((show, i) => show ? [] : Array.from({ length: cellsPerColumn }, (_, cell) =>
+    `${rows} > :nth-last-child(${trailing + (visible.length - 1 - i) * cellsPerColumn + cell + 1}){display:none !important;}`,
+  )).join("");
+}
+
 function indexRows<T extends { entryDate: string }>(rows: T[]): Map<string, T> {
   return new Map(rows.map(row => [row.entryDate.split("T")[0], row]));
 }
@@ -83,6 +94,11 @@ export function createUnichemWorkbook(wb: ExcelJS.Workbook, month: number, year:
       cell.alignment = { horizontal: "center", vertical: "middle" };
     }));
     ws.views = [{ state: "frozen", ySplit: 2 }];
+    // Hide (not remove) columns with only nil/0 entries; Date and Day always stay visible.
+    for (let c = 3; c <= headers.length; c++) {
+      const values = Array.from({ length: ws.rowCount - 2 }, (_, i) => ws.getCell(i + 3, c).value);
+      ws.getColumn(c).hidden = !hasColumnData(values);
+    }
   };
 
   addSheet("All Locations Snacks", [
