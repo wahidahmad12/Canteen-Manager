@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import ExcelJS from "exceljs";
-import { createUnichemWorkbook, loadUnichemExportData } from "./unichem-excel";
+import { createUnichemWorkbook, hiddenColumnCss, loadUnichemExportData } from "./unichem-excel";
 
 test("exports all locations and both meals to four sheets", async t => {
   const calls: string[] = [];
@@ -54,6 +54,12 @@ test("hides columns that are nil or 0 for the whole month", async () => {
   assert.deepEqual(visible("All Locations Snacks"), ["Date", "Day", "Breakfast Main"]);
   assert.deepEqual(visible("Main Plant"), ["Date", "Day", "Breakfast"]);
   assert.deepEqual(visible("COE"), ["Date", "Day"]);
+});
+
+test("print CSS hides empty columns counted from the end of the row", () => {
+  const positions = (css: string) => [...css.matchAll(/nth-last-child\((\d+)\)/g)].map(m => Number(m[1]));
+  assert.deepEqual(positions(hiddenColumnCss("tr", [false, true, false])), [3, 1]);
+  assert.deepEqual(positions(hiddenColumnCss("tr", [false, true], 2, 1)), [4, 5]);
 });
 
 test("fails the whole export when one location request fails", async t => {
