@@ -21,6 +21,7 @@ import { format } from "date-fns";
 import { Plus, Trash2, Printer, Loader2, Save, AlertTriangle, CheckCircle2, FileDown, FileUp, RefreshCw } from "lucide-react";
 import { useLang } from "@/contexts/language-context";
 import { hasPermission, customDateEntryPermission, DATE_ENTRY_CLIENT_PERMISSIONS } from "@shared/permissions";
+import { createUnichemWorkbook, loadUnichemExportData, UNICHEM_LOCATIONS } from "@/lib/unichem-excel";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const WEEKDAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
@@ -1266,7 +1267,6 @@ function UblLunchEntryTab({ month, year, loadKey = 0 }: { month: number; year: n
 // UNICHEM Format 1 — Snacks (Breakfast, Evening, Night, Sunday Extra)
 // ============================================================
 
-const UNICHEM_LOCATIONS = ["Main Plant", "Unit-2", "COE"] as const;
 type UnichEmLocation = typeof UNICHEM_LOCATIONS[number];
 
 type SnackRow = {
@@ -9231,6 +9231,7 @@ export function DateEntryTab() {
 
 function DateEntryContent() {
   const now = new Date();
+  const { toast } = useToast();
   const { data: currentUser } = useCurrentUser();
   const { tr } = useLang();
 
@@ -9262,6 +9263,32 @@ function DateEntryContent() {
   const [loadKey, setLoadKey] = useState(0);
   const [isLoadPending, setIsLoadPending] = useState(false);
   const [rateDialogOpen, setRateDialogOpen] = useState(false);
+  const [isUnichemExporting, setIsUnichemExporting] = useState(false);
+
+  const exportUnichemAllLocations = async () => {
+    setIsUnichemExporting(true);
+    try {
+      const selectedMonth = Number(month);
+      const selectedYear = Number(year);
+      const [data, excel] = await Promise.all([
+        loadUnichemExportData(selectedMonth, selectedYear),
+        import("exceljs"),
+      ]);
+      const wb = new excel.default.Workbook();
+      createUnichemWorkbook(wb, selectedMonth, selectedYear, data);
+      const buffer = await wb.xlsx.writeBuffer();
+      const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Unichem_All_Locations_${MONTHS[selectedMonth - 1]}_${selectedYear}.xlsx`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      toast({ title: "Export failed", description: error instanceof Error ? error.message : "Unable to export Unichem data", variant: "destructive" });
+    } finally {
+      setIsUnichemExporting(false);
+    }
+  };
 
   useEffect(() => {
     if (allowedClients.length > 0 && !allowedClients.find(o => o.value === selectedClient)) {
@@ -9413,6 +9440,12 @@ function DateEntryContent() {
       )}
       {selectedClient === "unichem" && (
         <Tabs value={unichEmSubTab} onValueChange={setUnichEmSubTab}>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={exportUnichemAllLocations} disabled={isUnichemExporting} className="text-green-700 border-green-300 hover:bg-green-50" data-testid="btn-unichem-export-all-locations">
+              <FileDown className="w-4 h-4 mr-1" /> {isUnichemExporting ? "Exporting..." : "Export All Locations Excel"}
+            </Button>
+            <span className="text-xs text-muted-foreground">Exports saved entries only. Save changes before exporting.</span>
+          </div>
           <TabsList className="mb-4 flex-wrap h-auto">
             <TabsTrigger value="unichem_snacks" className="text-xs sm:text-sm" data-testid="tab-unichem-snacks">
               Form 1 — Snacks
